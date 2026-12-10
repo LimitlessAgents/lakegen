@@ -1657,7 +1657,8 @@
             "type": "string",
             "const": "iceberg",
             "title": "Lakehouse",
-            "description": "Lakehouse type. Use 'iceberg'."
+            "description": "Lakehouse type. Use 'iceberg'.",
+            "default": "iceberg"
           },
           "catalog_type": {
             "type": "string",
@@ -1681,7 +1682,7 @@
               }
             ],
             "title": "Access Key",
-            "description": "S3 access key ID."
+            "description": "AWS access key ID shared by the catalog and S3."
           },
           "secret_key": {
             "anyOf": [
@@ -1693,7 +1694,7 @@
               }
             ],
             "title": "Secret Key",
-            "description": "S3 secret access key."
+            "description": "AWS secret access key shared by the catalog and S3."
           },
           "region": {
             "anyOf": [
@@ -1705,7 +1706,7 @@
               }
             ],
             "title": "Region",
-            "description": "S3 region."
+            "description": "AWS region shared by the catalog and S3."
           },
           "endpoint": {
             "anyOf": [
@@ -1723,12 +1724,6 @@
             "type": "string",
             "title": "Warehouse",
             "description": "S3 warehouse path or bucket."
-          },
-          "glue_additional_config": {
-            "type": "boolean",
-            "title": "Glue Additional Config",
-            "description": "Enable extra Glue settings.",
-            "default": false
           },
           "glue_catalog_id": {
             "anyOf": [
@@ -1752,7 +1747,7 @@
               }
             ],
             "title": "Glue Access Key",
-            "description": "S3 access key for Glue."
+            "description": "AWS access key for Glue."
           },
           "glue_secret_key": {
             "anyOf": [
@@ -1764,7 +1759,7 @@
               }
             ],
             "title": "Glue Secret Key",
-            "description": "S3 secret key for Glue."
+            "description": "AWS secret key for Glue."
           },
           "glue_endpoint": {
             "anyOf": [
@@ -1776,7 +1771,7 @@
               }
             ],
             "title": "Glue Endpoint",
-            "description": "S3 endpoint for Glue."
+            "description": "Glue endpoint URL."
           },
           "glue_region": {
             "anyOf": [
@@ -1788,12 +1783,11 @@
               }
             ],
             "title": "Glue Region",
-            "description": "S3 region for Glue."
+            "description": "AWS region for Glue."
           }
         },
         "type": "object",
         "required": [
-          "lakehouse",
           "name",
           "warehouse"
         ],
@@ -1823,7 +1817,8 @@
             "type": "string",
             "const": "iceberg",
             "title": "Lakehouse",
-            "description": "Lakehouse type. Use 'iceberg'."
+            "description": "Lakehouse type. Use 'iceberg'.",
+            "default": "iceberg"
           },
           "catalog_type": {
             "type": "string",
@@ -1847,7 +1842,7 @@
               }
             ],
             "title": "Access Key",
-            "description": "S3 access key ID."
+            "description": "AWS access key ID shared by the catalog and S3."
           },
           "secret_key": {
             "anyOf": [
@@ -1859,7 +1854,7 @@
               }
             ],
             "title": "Secret Key",
-            "description": "S3 secret access key."
+            "description": "AWS secret access key shared by the catalog and S3."
           },
           "region": {
             "anyOf": [
@@ -1871,7 +1866,7 @@
               }
             ],
             "title": "Region",
-            "description": "S3 region."
+            "description": "AWS region shared by the catalog and S3."
           },
           "endpoint": {
             "anyOf": [
@@ -1918,18 +1913,6 @@
             ],
             "title": "Oauth2 Uri",
             "description": "OAuth2 server URI."
-          },
-          "rest_auth_type": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Rest Auth Type",
-            "description": "REST auth type."
           },
           "token": {
             "anyOf": [
@@ -1983,18 +1966,11 @@
             "type": "boolean",
             "title": "Rest Signing V 4",
             "description": "Use AWS SigV4 signing.",
-            "default": true
-          },
-          "no_identifier_fields": {
-            "type": "boolean",
-            "title": "No Identifier Fields",
-            "description": "Omit identifier fields in REST requests.",
             "default": false
           }
         },
         "type": "object",
         "required": [
-          "lakehouse",
           "name",
           "warehouse",
           "rest_catalog_url"
@@ -2052,7 +2028,8 @@
             "type": "string",
             "const": "iceberg",
             "title": "Lakehouse",
-            "description": "Lakehouse type. Use 'iceberg'."
+            "description": "Lakehouse type. Use 'iceberg'.",
+            "default": "iceberg"
           },
           "catalog_type": {
             "type": "string",
@@ -2076,7 +2053,7 @@
               }
             ],
             "title": "Access Key",
-            "description": "S3 access key ID."
+            "description": "AWS access key ID shared by the catalog and S3."
           },
           "secret_key": {
             "anyOf": [
@@ -2088,7 +2065,7 @@
               }
             ],
             "title": "Secret Key",
-            "description": "S3 secret access key."
+            "description": "AWS secret access key shared by the catalog and S3."
           },
           "region": {
             "anyOf": [
@@ -2100,7 +2077,7 @@
               }
             ],
             "title": "Region",
-            "description": "S3 region."
+            "description": "AWS region shared by the catalog and S3."
           },
           "endpoint": {
             "anyOf": [
@@ -2123,48 +2100,64 @@
             "type": "string",
             "enum": [
               "postgresql",
-              "mysql",
               "sqlite"
             ],
             "title": "Database Type",
             "description": "Database type."
           },
           "host": {
-            "type": "string",
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Host",
-            "description": "Database host."
+            "description": "Database host (PostgreSQL only)."
           },
           "port": {
             "type": "integer",
             "title": "Port",
-            "description": "Database port.",
+            "description": "Database port (PostgreSQL only).",
             "default": 5432
           },
           "username": {
-            "type": "string",
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Username",
-            "description": "Database username."
+            "description": "Database username (PostgreSQL only)."
           },
           "password": {
-            "type": "string",
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Password",
-            "description": "Database password."
+            "description": "Database password (PostgreSQL only)."
           },
           "database": {
             "type": "string",
             "title": "Database",
-            "description": "Database name."
+            "description": "Database name, or SQLite file path."
           }
         },
         "type": "object",
         "required": [
-          "lakehouse",
           "name",
           "warehouse",
           "database_type",
-          "host",
-          "username",
-          "password",
           "database"
         ],
         "title": "SqlCatalogSpec",

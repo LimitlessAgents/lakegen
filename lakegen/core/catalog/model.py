@@ -4,9 +4,9 @@ Each spec is a validated config for one catalog backend (glue, rest, or sql).
 Specs stay as objects in memory; they are serialized to JSON only when saved.
 """
 
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
+from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, model_validator
 
 
 class BaseCatalogSpec(BaseModel):
@@ -15,6 +15,7 @@ class BaseCatalogSpec(BaseModel):
     model_config = ConfigDict(populate_by_name=True)
 
     lakehouse: Literal["iceberg"] = Field(
+        default="iceberg",
         description="Lakehouse type. Use 'iceberg'.",
     )
     catalog_type: str = Field(
@@ -23,20 +24,22 @@ class BaseCatalogSpec(BaseModel):
     )
     name: str = Field(description="Unique name for this connection.")
 
+    # ``client.*`` is the shared AWS credential chain for both the catalog
+    # backend and S3 FileIO (see PyIceberg's unified AWS credentials).
     access_key: str | None = Field(
         default=None,
-        serialization_alias="s3.access-key-id",
-        description="S3 access key ID.",
+        serialization_alias="client.access-key-id",
+        description="AWS access key ID shared by the catalog and S3.",
     )
     secret_key: str | None = Field(
         default=None,
-        serialization_alias="s3.secret-access-key",
-        description="S3 secret access key.",
+        serialization_alias="client.secret-access-key",
+        description="AWS secret access key shared by the catalog and S3.",
     )
     region: str | None = Field(
         default=None,
-        serialization_alias="s3.region",
-        description="S3 region.",
+        serialization_alias="client.region",
+        description="AWS region shared by the catalog and S3.",
     )
     endpoint: str | None = Field(
         default=None,
@@ -50,15 +53,17 @@ class BaseCatalogSpec(BaseModel):
         """Build the (name, properties) pair PyIceberg's ``load_catalog`` expects.
 
         Dumped ``by_alias`` so field names become PyIceberg's dotted property
-        keys (e.g. ``access_key`` -> ``s3.access-key-id``). The connection
-        identity fields are excluded since they are not catalog properties.
+        keys (e.g. ``access_key`` -> ``client.access-key-id``). ``type`` is
+        always set so ``load_catalog`` never has to infer the backend from a
+        URI, which Glue cannot provide.
         """
         props = self.model_dump(
             by_alias=True,
             exclude_none=True,
             exclude_unset=True,
-            exclude={"lakehouse", "catalog_type", "name"},
+            exclude={"lakehouse", "name", "catalog_type"},
         )
+        props["type"] = self.catalog_type
         return self.name, props
 
 
@@ -71,39 +76,32 @@ class GlueCatalogSpec(BaseCatalogSpec):
         description="Catalog backend. Use 'glue'.",
     )
 
-    glue_additional_config: bool = Field(
-        default=False,
-        exclude=True,
-        description="Enable extra Glue settings.",
-    )
-
     glue_catalog_id: str | None = Field(
         default=None,
         serialization_alias="glue.id",
         description="AWS Glue catalog ID.",
     )
-    # The base S3 keys apply when storage and Glue live in the same account;
-    # these glue_* keys cover the cross-account case where the catalog account
-    # differs from the storage account. Both map to the same s3.* properties.
+    # Glue-specific credentials override the shared ``client.*`` values when
+    # the catalog account differs from the storage account.
     glue_access_key: str | None = Field(
         default=None,
-        serialization_alias="s3.access-key-id",
-        description="S3 access key for Glue.",
+        serialization_alias="glue.access-key-id",
+        description="AWS access key for Glue.",
     )
     glue_secret_key: str | None = Field(
         default=None,
-        serialization_alias="s3.secret-access-key",
-        description="S3 secret key for Glue.",
+        serialization_alias="glue.secret-access-key",
+        description="AWS secret key for Glue.",
     )
     glue_endpoint: str | None = Field(
         default=None,
-        serialization_alias="s3.endpoint",
-        description="S3 endpoint for Glue.",
+        serialization_alias="glue.endpoint",
+        description="Glue endpoint URL.",
     )
     glue_region: str | None = Field(
         default=None,
-        serialization_alias="s3.region",
-        description="S3 region for Glue.",
+        serialization_alias="glue.region",
+        description="AWS region for Glue.",
     )
 
 
@@ -130,10 +128,6 @@ class RestCatalogSpec(BaseCatalogSpec):
         serialization_alias="oauth2-server-uri",
         description="OAuth2 server URI.",
     )
-    rest_auth_type: str | None = Field(
-        default=None,
-        description="REST auth type.",
-    )
     token: str | None = Field(
         default=None,
         description="Bearer token.",
@@ -145,19 +139,18 @@ class RestCatalogSpec(BaseCatalogSpec):
 
     rest_signing_name: str | None = Field(
         default=None,
+        serialization_alias="rest.signing-name",
         description="AWS SigV4 service name.",
     )
     rest_signing_region: str | None = Field(
         default=None,
+        serialization_alias="rest.signing-region",
         description="AWS SigV4 region.",
     )
     rest_signing_v_4: bool = Field(
-        default=True,
-        description="Use AWS SigV4 signing.",
-    )
-    no_identifier_fields: bool = Field(
         default=False,
-        description="Omit identifier fields in REST requests.",
+        serialization_alias="rest.sigv4-enabled",
+        description="Use AWS SigV4 signing.",
     )
 
 
@@ -170,43 +163,54 @@ class SqlCatalogSpec(BaseCatalogSpec):
         description="Catalog backend. Use 'sql'.",
     )
 
-    database_type: Literal["postgresql", "mysql", "sqlite"] = Field(
+    database_type: Literal["postgresql", "sqlite"] = Field(
         description="Database type.",
     )
-    host: str = Field(description="Database host.")
-    port: int = Field(default=5432, description="Database port.")
-    username: str = Field(description="Database username.")
-    password: str = Field(description="Database password.")
-    database: str = Field(description="Database name.")
+    host: str | None = Field(
+        default=None,
+        description="Database host (PostgreSQL only).",
+    )
+    port: int = Field(
+        default=5432,
+        description="Database port (PostgreSQL only).",
+    )
+    username: str | None = Field(
+        default=None,
+        description="Database username (PostgreSQL only).",
+    )
+    password: str | None = Field(
+        default=None,
+        description="Database password (PostgreSQL only).",
+    )
+    database: str = Field(description="Database name, or SQLite file path.")
+
+    @model_validator(mode="after")
+    def _require_postgres_fields(self) -> Self:
+        if self.database_type == "postgresql":
+            missing = [name for name in ("host", "username") if not getattr(self, name)]
+            if missing:
+                raise ValueError(
+                    f"{' and '.join(missing)} required for {self.database_type}"
+                )
+        return self
 
     def uri(self) -> str:
-        """Assemble the DB connection URI from the individual fields above."""
-        return (
-            f"{self.database_type}://{self.username}:{self.password}"
-            f"@{self.host}:{self.port}/{self.database}"
+        """Assemble the SQLAlchemy URI from the individual fields above."""
+        if self.database_type == "sqlite":
+            return f"sqlite:///{self.database}"
+        credentials = (
+            f"{self.username}:{self.password}" if self.password else self.username
         )
+        return f"postgresql://{credentials}@{self.host}:{self.port}/{self.database}"
 
     def iceberg_kwargs(self) -> tuple[str, dict[str, Any]]:
         # PyIceberg's SQL catalog takes a single ``uri``, so the individual DB
-        # component fields are excluded and collapsed into it here.
-        props = self.model_dump(
-            by_alias=True,
-            exclude_none=True,
-            exclude_unset=True,
-            exclude={
-                "lakehouse",
-                "catalog_type",
-                "name",
-                "database_type",
-                "username",
-                "password",
-                "host",
-                "port",
-                "database",
-            },
-        )
+        # component fields are dropped and collapsed into it here.
+        name, props = super().iceberg_kwargs()
+        for field in ("database_type", "host", "port", "username", "password", "database"):
+            props.pop(field, None)
         props["uri"] = self.uri()
-        return self.name, props
+        return name, props
 
 
 # Discriminated union of all catalog backends.
