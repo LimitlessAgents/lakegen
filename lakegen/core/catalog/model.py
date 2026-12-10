@@ -207,7 +207,14 @@ class SqlCatalogSpec(BaseCatalogSpec):
         # PyIceberg's SQL catalog takes a single ``uri``, so the individual DB
         # component fields are dropped and collapsed into it here.
         name, props = super().iceberg_kwargs()
-        for field in ("database_type", "host", "port", "username", "password", "database"):
+        for field in (
+            "database_type",
+            "host",
+            "port",
+            "username",
+            "password",
+            "database",
+        ):
             props.pop(field, None)
         props["uri"] = self.uri()
         return name, props
