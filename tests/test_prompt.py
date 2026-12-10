@@ -23,11 +23,11 @@ def test_prompt_sections_follow_intended_order():
     sections = [
         "## Who I am",
         "## What I do",
+        "## My limits",
         "## How I investigate",
         "## How I answer",
-        "## When a request is outside my scope",
         "## When something is unclear, missing, or uncertain",
-        "## What I keep private",
+        "## Non-negotiables",
     ]
     positions = [SYSTEM_PROMPT.index(section) for section in sections]
     assert positions == sorted(positions)

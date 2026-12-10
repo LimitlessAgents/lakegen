@@ -29,8 +29,9 @@ _SMALL_FILE_RATIO_THRESHOLD = 0.5
 _DELETE_FILE_COUNT_THRESHOLD = 10
 
 _DESCRIPTION = (
-    "Evaluates whether an Iceberg table needs compaction. Analyzes small file ratio "
-    "and delete file thresholds per partition (or as a whole table if unpartitioned)."
+    "Checks whether an Iceberg table would benefit from compaction, based on how "
+    "many of its data files are undersized and how many delete files it carries, "
+    "per partition (or for the whole table if unpartitioned)."
 )
 
 
@@ -77,19 +78,18 @@ def _analyze_partition(
     )
     too_many_delete_files = total_delete_files > _DELETE_FILE_COUNT_THRESHOLD
 
+    target_mb = target_file_size / (1024 * 1024)
+
+    # Reasons are shown to the user, so they state what the files look like and
+    # never the thresholds this analysis uses to decide.
     reasons: list[str] = []
     if too_many_small_files:
         reasons.append(
-            f"small file ratio {small_file_ratio:.1%} exceeds "
-            f"threshold {_SMALL_FILE_RATIO_THRESHOLD:.0%} "
-            f"({small_file_count}/{total_data_files} files "
-            f"< {small_threshold / (1024 * 1024):.0f} MB)"
+            f"{small_file_count} of {total_data_files} data files are under "
+            f"half the {target_mb:.0f} MB target file size"
         )
     if too_many_delete_files:
-        reasons.append(
-            f"delete file count {total_delete_files} exceeds "
-            f"threshold {_DELETE_FILE_COUNT_THRESHOLD}"
-        )
+        reasons.append(f"{total_delete_files} delete files accompany the data files")
 
     return {
         "needs_compaction": too_many_small_files or too_many_delete_files,
