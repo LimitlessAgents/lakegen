@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 from pydantic import ValidationError
 
@@ -93,6 +95,23 @@ def test_sql_builds_sqlite_uri() -> None:
     )
 
     assert spec.iceberg_kwargs()[1]["uri"] == "sqlite:////tmp/catalog.db"
+
+
+def test_sqlite_catalog_connects_and_lists_namespaces(tmp_path: Path) -> None:
+    from pyiceberg.catalog import load_catalog
+
+    spec = SqlCatalogSpec(
+        name="sqlite-smoke",
+        warehouse=str(tmp_path / "warehouse"),
+        database_type="sqlite",
+        database=str(tmp_path / "catalog.db"),
+    )
+
+    name, props = spec.iceberg_kwargs()
+    catalog = load_catalog(name, **props)
+
+    assert catalog.list_namespaces() == []
+    assert (tmp_path / "catalog.db").exists()
 
 
 def test_sql_rejects_unsupported_database() -> None:
