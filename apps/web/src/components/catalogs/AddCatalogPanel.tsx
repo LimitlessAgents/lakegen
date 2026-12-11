@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { XIcon } from 'lucide-react';
-import type { CatalogCreateRequest, CatalogType, ErrorCode, SqlDatabaseType } from '../../api/types';
+import type { CatalogCreateRequest, CatalogType, ErrorCode } from '../../api/types';
 import { ApiError } from '../../api/client';
 import { presentError } from '../../api/errors';
 import { useLakeGen } from '../../state/LakeGenContext';
@@ -9,7 +9,6 @@ import { Button } from '../ui/Button';
 import { Checkbox } from '../ui/Checkbox';
 import { Field } from '../ui/Field';
 import { IconButton } from '../ui/IconButton';
-import { Select } from '../ui/Select';
 import { useToast } from '../ui/Toast';
 import { ConnectStatusDialog, type ConnectStatus } from './ConnectStatusDialog';
 
@@ -20,13 +19,6 @@ const typeOptions: { value: CatalogType; title: string; description: string }[] 
   { value: 'rest', title: 'REST', description: 'Iceberg REST catalog' },
   { value: 'sql', title: 'SQL', description: 'JDBC-backed catalog' },
 ];
-
-type SqlNetworkDatabaseType = Exclude<SqlDatabaseType, 'sqlite'>;
-
-const SQL_DEFAULT_PORT: Record<SqlNetworkDatabaseType, number> = {
-  postgresql: 5432,
-  mysql: 3306,
-};
 
 interface AddCatalogPanelProps {
   open: boolean;
@@ -72,21 +64,18 @@ export function AddCatalogPanel({ open, onClose }: AddCatalogPanelProps) {
   const [token, setToken] = useState('');
   const [credential, setCredential] = useState('');
   const [oauth2Uri, setOauth2Uri] = useState('');
-  const [restAuthType, setRestAuthType] = useState('');
   const [scope, setScope] = useState('');
   const [signingName, setSigningName] = useState('');
   const [signingRegion, setSigningRegion] = useState('');
-  const [signingV4, setSigningV4] = useState(true);
-  const [noIdentifierFields, setNoIdentifierFields] = useState(false);
+  const [signingV4, setSigningV4] = useState(false);
 
-  const [databaseType, setDatabaseType] = useState<SqlNetworkDatabaseType>('postgresql');
   const [host, setHost] = useState('');
-  const [port, setPort] = useState(String(SQL_DEFAULT_PORT.postgresql));
+  const [port, setPort] = useState('5432');
   const [database, setDatabase] = useState('');
   const [user, setUser] = useState('');
   const [password, setPassword] = useState('');
 
-  const sqlPort = parsePort(port, SQL_DEFAULT_PORT[databaseType]);
+  const sqlPort = parsePort(port, 5432);
   const duplicateName = catalogs.some((catalog) => catalog.name === name.trim());
   const canSubmit =
     name.trim().length > 0 &&
@@ -98,14 +87,6 @@ export function AddCatalogPanel({ open, onClose }: AddCatalogPanelProps) {
         database.trim().length > 0 &&
         user.trim().length > 0 &&
         sqlPort !== undefined));
-
-  function changeDatabaseType(next: SqlNetworkDatabaseType) {
-    const previousDefault = String(SQL_DEFAULT_PORT[databaseType]);
-    setDatabaseType(next);
-    if (port.trim() === '' || port.trim() === previousDefault) {
-      setPort(String(SQL_DEFAULT_PORT[next]));
-    }
-  }
 
   function reset() {
     setName('');
@@ -122,15 +103,12 @@ export function AddCatalogPanel({ open, onClose }: AddCatalogPanelProps) {
     setToken('');
     setCredential('');
     setOauth2Uri('');
-    setRestAuthType('');
     setScope('');
     setSigningName('');
     setSigningRegion('');
-    setSigningV4(true);
-    setNoIdentifierFields(false);
-    setDatabaseType('postgresql');
+    setSigningV4(false);
     setHost('');
-    setPort(String(SQL_DEFAULT_PORT.postgresql));
+    setPort('5432');
     setDatabase('');
     setUser('');
     setPassword('');
@@ -219,18 +197,16 @@ export function AddCatalogPanel({ open, onClose }: AddCatalogPanelProps) {
         token: omitEmpty(token),
         credential: omitEmpty(credential),
         oauth2_uri: omitEmpty(oauth2Uri),
-        rest_auth_type: omitEmpty(restAuthType),
         scope: omitEmpty(scope),
         rest_signing_name: omitEmpty(signingName),
         rest_signing_region: omitEmpty(signingRegion),
         rest_signing_v_4: signingV4,
-        no_identifier_fields: noIdentifierFields,
       };
     }
     return {
       ...base,
       catalog_type: 'sql',
-      database_type: databaseType,
+      database_type: 'postgresql',
       host: host.trim(),
       port: sqlPort,
       username: user.trim(),
@@ -458,13 +434,6 @@ export function AddCatalogPanel({ open, onClose }: AddCatalogPanelProps) {
                       required
                     />
                     <Field
-                      label="Auth type"
-                      value={restAuthType}
-                      onChange={setRestAuthType}
-                      placeholder="oauth2"
-                      mono
-                    />
-                    <Field
                       label="Bearer token"
                       value={token}
                       onChange={setToken}
@@ -511,28 +480,14 @@ export function AddCatalogPanel({ open, onClose }: AddCatalogPanelProps) {
                       checked={signingV4}
                       onChange={setSigningV4}
                     />
-                    <Checkbox
-                      label="Omit identifier fields in REST requests"
-                      checked={noIdentifierFields}
-                      onChange={setNoIdentifierFields}
-                    />
                   </section>
                 )}
 
                 {type === 'sql' && (
                   <section className="space-y-3">
                     <h3 className="text-2xs font-medium uppercase tracking-wider text-ink-faint">
-                      SQL backend
+                      PostgreSQL
                     </h3>
-                    <Select
-                      label="Database type"
-                      value={databaseType}
-                      onChange={(value) => changeDatabaseType(value as SqlNetworkDatabaseType)}
-                      options={[
-                        { value: 'postgresql', label: 'PostgreSQL' },
-                        { value: 'mysql', label: 'MySQL' },
-                      ]}
-                    />
                     <div className="grid grid-cols-[1fr_96px] gap-3">
                       <Field
                         label="Host"
@@ -546,7 +501,7 @@ export function AddCatalogPanel({ open, onClose }: AddCatalogPanelProps) {
                         label="Port"
                         value={port}
                         onChange={setPort}
-                        placeholder={String(SQL_DEFAULT_PORT[databaseType])}
+                        placeholder="5432"
                         mono
                         hint={sqlPort === undefined ? 'Port must be 1–65535.' : undefined}
                       />

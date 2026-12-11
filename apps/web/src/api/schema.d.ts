@@ -186,9 +186,10 @@ export interface components {
             /**
              * Lakehouse
              * @description Lakehouse type. Use 'iceberg'.
+             * @default iceberg
              * @constant
              */
-            lakehouse: "iceberg";
+            lakehouse?: "iceberg";
             /**
              * @description Catalog backend. Use 'glue'. (enum property replaced by openapi-typescript)
              * @enum {string}
@@ -201,17 +202,17 @@ export interface components {
             name: string;
             /**
              * Access Key
-             * @description S3 access key ID.
+             * @description AWS access key ID shared by the catalog and S3.
              */
             access_key?: string | null;
             /**
              * Secret Key
-             * @description S3 secret access key.
+             * @description AWS secret access key shared by the catalog and S3.
              */
             secret_key?: string | null;
             /**
              * Region
-             * @description S3 region.
+             * @description AWS region shared by the catalog and S3.
              */
             region?: string | null;
             /**
@@ -225,34 +226,28 @@ export interface components {
              */
             warehouse: string;
             /**
-             * Glue Additional Config
-             * @description Enable extra Glue settings.
-             * @default false
-             */
-            glue_additional_config?: boolean;
-            /**
              * Glue Catalog Id
              * @description AWS Glue catalog ID.
              */
             glue_catalog_id?: string | null;
             /**
              * Glue Access Key
-             * @description S3 access key for Glue.
+             * @description AWS access key for Glue.
              */
             glue_access_key?: string | null;
             /**
              * Glue Secret Key
-             * @description S3 secret key for Glue.
+             * @description AWS secret key for Glue.
              */
             glue_secret_key?: string | null;
             /**
              * Glue Endpoint
-             * @description S3 endpoint for Glue.
+             * @description Glue endpoint URL.
              */
             glue_endpoint?: string | null;
             /**
              * Glue Region
-             * @description S3 region for Glue.
+             * @description AWS region for Glue.
              */
             glue_region?: string | null;
         };
@@ -272,9 +267,10 @@ export interface components {
             /**
              * Lakehouse
              * @description Lakehouse type. Use 'iceberg'.
+             * @default iceberg
              * @constant
              */
-            lakehouse: "iceberg";
+            lakehouse?: "iceberg";
             /**
              * @description Catalog backend. Use 'rest'. (enum property replaced by openapi-typescript)
              * @enum {string}
@@ -287,17 +283,17 @@ export interface components {
             name: string;
             /**
              * Access Key
-             * @description S3 access key ID.
+             * @description AWS access key ID shared by the catalog and S3.
              */
             access_key?: string | null;
             /**
              * Secret Key
-             * @description S3 secret access key.
+             * @description AWS secret access key shared by the catalog and S3.
              */
             secret_key?: string | null;
             /**
              * Region
-             * @description S3 region.
+             * @description AWS region shared by the catalog and S3.
              */
             region?: string | null;
             /**
@@ -326,11 +322,6 @@ export interface components {
              */
             oauth2_uri?: string | null;
             /**
-             * Rest Auth Type
-             * @description REST auth type.
-             */
-            rest_auth_type?: string | null;
-            /**
              * Token
              * @description Bearer token.
              */
@@ -353,15 +344,9 @@ export interface components {
             /**
              * Rest Signing V 4
              * @description Use AWS SigV4 signing.
-             * @default true
-             */
-            rest_signing_v_4?: boolean;
-            /**
-             * No Identifier Fields
-             * @description Omit identifier fields in REST requests.
              * @default false
              */
-            no_identifier_fields?: boolean;
+            rest_signing_v_4?: boolean;
         };
         /** SessionResponse */
         SessionResponse: {
@@ -385,9 +370,10 @@ export interface components {
             /**
              * Lakehouse
              * @description Lakehouse type. Use 'iceberg'.
+             * @default iceberg
              * @constant
              */
-            lakehouse: "iceberg";
+            lakehouse?: "iceberg";
             /**
              * @description Catalog backend. Use 'sql'. (enum property replaced by openapi-typescript)
              * @enum {string}
@@ -400,17 +386,17 @@ export interface components {
             name: string;
             /**
              * Access Key
-             * @description S3 access key ID.
+             * @description AWS access key ID shared by the catalog and S3.
              */
             access_key?: string | null;
             /**
              * Secret Key
-             * @description S3 secret access key.
+             * @description AWS secret access key shared by the catalog and S3.
              */
             secret_key?: string | null;
             /**
              * Region
-             * @description S3 region.
+             * @description AWS region shared by the catalog and S3.
              */
             region?: string | null;
             /**
@@ -428,31 +414,31 @@ export interface components {
              * @description Database type.
              * @enum {string}
              */
-            database_type: "postgresql" | "mysql" | "sqlite";
+            database_type: "postgresql" | "sqlite";
             /**
              * Host
-             * @description Database host.
+             * @description Database host (PostgreSQL only).
              */
-            host: string;
+            host?: string | null;
             /**
              * Port
-             * @description Database port.
+             * @description Database port (PostgreSQL only).
              * @default 5432
              */
             port?: number;
             /**
              * Username
-             * @description Database username.
+             * @description Database username (PostgreSQL only).
              */
-            username: string;
+            username?: string | null;
             /**
              * Password
-             * @description Database password.
+             * @description Database password (PostgreSQL only).
              */
-            password: string;
+            password?: string | null;
             /**
              * Database
-             * @description Database name.
+             * @description Database name, or SQLite file path.
              */
             database: string;
         };
