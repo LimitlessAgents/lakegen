@@ -153,10 +153,46 @@ export interface components {
             /** Warehouse */
             warehouse?: string | null;
         };
-        /** CreateSessionResponse */
+        /**
+         * CreateSessionRequest
+         * @description Choices fixed for the whole session. Omitted fields keep the defaults.
+         */
+        CreateSessionRequest: {
+            /** System Prompt */
+            system_prompt?: string | null;
+            /** Compression Prompt */
+            compression_prompt?: string | null;
+            /** Model */
+            model?: string | null;
+            /** Provider */
+            provider?: string | null;
+            /** Context Window */
+            context_window?: number | null;
+        };
+        /**
+         * CreateSessionResponse
+         * @description The new session and what it will run on.
+         *
+         *     The flags say whether a custom prompt was used; the hashes say which text
+         *     it is, so a caller can verify it without receiving the prompt.
+         */
         CreateSessionResponse: {
             /** Id */
             id: string;
+            /** Model */
+            model: string;
+            /** Provider */
+            provider: string;
+            /** Context Window */
+            context_window: number;
+            /** Uses Custom System Prompt */
+            uses_custom_system_prompt: boolean;
+            /** Uses Custom Compression Prompt */
+            uses_custom_compression_prompt: boolean;
+            /** System Prompt Sha256 */
+            system_prompt_sha256: string;
+            /** Compression Prompt Sha256 */
+            compression_prompt_sha256: string;
         };
         /**
          * ErrorBody
@@ -442,22 +478,21 @@ export interface components {
              */
             database: string;
         };
-        /** TurnRequest */
+        /**
+         * TurnRequest
+         * @description One turn. Omitted inference fields keep the session's current values.
+         */
         TurnRequest: {
             /** Text */
             text: string;
             /** Catalog Name */
             catalog_name?: string | null;
-            /**
-             * Model
-             * @default gpt-4o-mini
-             */
-            model?: string;
-            /**
-             * Provider
-             * @default openai
-             */
-            provider?: string;
+            /** Model */
+            model?: string | null;
+            /** Provider */
+            provider?: string | null;
+            /** Context Window */
+            context_window?: number | null;
         };
     };
     responses: never;
@@ -468,6 +503,7 @@ export interface components {
 }
 export type AgentTurnInfo = components['schemas']['AgentTurnInfo'];
 export type CatalogResponse = components['schemas']['CatalogResponse'];
+export type CreateSessionRequest = components['schemas']['CreateSessionRequest'];
 export type CreateSessionResponse = components['schemas']['CreateSessionResponse'];
 export type ErrorBody = components['schemas']['ErrorBody'];
 export type ErrorCode = components['schemas']['ErrorCode'];
@@ -1111,7 +1147,11 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["CreateSessionRequest"] | null;
+            };
+        };
         responses: {
             /** @description Successful Response */
             201: {

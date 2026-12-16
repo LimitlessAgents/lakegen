@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import threading
 from datetime import datetime
 from unittest.mock import MagicMock
@@ -9,14 +10,14 @@ from unittest.mock import MagicMock
 import pytest
 from fastapi.testclient import TestClient
 
-from lakegen.agent import StopReason
+from lakegen.agent import AgentConfig, StopReason
 from lakegen.api.app import create_app
 from lakegen.api.auth.local import LocalAuth
 from lakegen.api.run.runner import AgentEvent, AgentEventType, TurnResult
 from lakegen.core.catalog.service import CatalogInfo
 from lakegen.core.error.base import BaseError
 from lakegen.core.error.code import ErrorCode
-from lakegen.session import AgentTurnInfo, SessionInfo
+from lakegen.session import AgentTurnInfo, NewSession, SessionInfo
 
 _SESSION_ID = "550e8400-e29b-41d4-a716-446655440000"
 
@@ -53,7 +54,15 @@ def catalogs() -> MagicMock:
 @pytest.fixture()
 def agent_runner() -> MagicMock:
     runner = MagicMock()
-    runner.create_session.return_value = _SESSION_ID
+    runner.create_session.return_value = NewSession(
+        id=_SESSION_ID,
+        config=AgentConfig(
+            model="gpt-4o-mini",
+            system_prompt="sys",
+            provider="openai",
+            max_turns=10,
+        ),
+    )
     runner.list_sessions.return_value = [
         SessionInfo(
             id=_SESSION_ID,
@@ -71,6 +80,7 @@ def agent_runner() -> MagicMock:
         catalog_name=None,
         model=None,
         provider=None,
+        context_window=None,
         on_event=None,
         cancel_event=None,
     ):
@@ -207,9 +217,68 @@ def test_delete_catalog(client: TestClient, catalogs: MagicMock) -> None:
 
 def test_create_session(client: TestClient, agent_runner: MagicMock) -> None:
     res = client.post("/v1/sessions")
+
     assert res.status_code == 201
-    assert res.json() == {"id": _SESSION_ID}
-    agent_runner.create_session.assert_called_once_with(owner_id="local")
+    body = res.json()
+    assert body["id"] == _SESSION_ID
+    assert body["model"] == "gpt-4o-mini"
+    assert body["provider"] == "openai"
+    assert body["context_window"] == 200_000
+    assert body["uses_custom_system_prompt"] is True
+    assert body["uses_custom_compression_prompt"] is False
+    # A caller can check the exact text without receiving it.
+    assert body["system_prompt_sha256"] == hashlib.sha256(b"sys").hexdigest()
+    assert len(body["compression_prompt_sha256"]) == 64
+    agent_runner.create_session.assert_called_once_with(owner_id="local", settings=None)
+
+
+def test_create_session_forwards_settings(
+    client: TestClient, agent_runner: MagicMock
+) -> None:
+    res = client.post(
+        "/v1/sessions",
+        json={
+            "system_prompt": "be brief",
+            "compression_prompt": "keep facts",
+            "model": "gpt-4o",
+            "provider": "openai",
+            "context_window": 64_000,
+        },
+    )
+
+    assert res.status_code == 201
+    settings = agent_runner.create_session.call_args.kwargs["settings"]
+    assert settings.system_prompt == "be brief"
+    assert settings.compression_prompt == "keep facts"
+    assert settings.model == "gpt-4o"
+    assert settings.provider == "openai"
+    assert settings.context_window == 64_000
+
+
+def test_create_session_rejects_blank_settings(
+    client: TestClient, agent_runner: MagicMock
+) -> None:
+    for body in (
+        {"system_prompt": "   "},
+        {"compression_prompt": "   "},
+        {"model": "   "},
+        {"provider": "   "},
+    ):
+        res = client.post("/v1/sessions", json=body)
+        assert res.status_code == 400
+    agent_runner.create_session.assert_not_called()
+
+
+def test_turn_rejects_blank_model_and_provider(
+    client: TestClient, agent_runner: MagicMock
+) -> None:
+    for body in (
+        {"text": "hi", "model": "   "},
+        {"text": "hi", "provider": "   "},
+    ):
+        res = client.post(f"/v1/sessions/{_SESSION_ID}/turns", json=body)
+        assert res.status_code == 400
+    agent_runner.run_turn.assert_not_called()
 
 
 def test_list_sessions_uses_fixed_page_and_offset(
@@ -284,7 +353,7 @@ def test_rename_session_rejects_blank_name(
 def test_local_auth_x_user_header(client: TestClient, agent_runner: MagicMock) -> None:
     res = client.post("/v1/sessions", headers={"X-User": "alice"})
     assert res.status_code == 201
-    agent_runner.create_session.assert_called_once_with(owner_id="alice")
+    agent_runner.create_session.assert_called_once_with(owner_id="alice", settings=None)
 
 
 def test_list_turns(client: TestClient, agent_runner: MagicMock) -> None:
@@ -350,6 +419,7 @@ def test_turn_sse(client: TestClient, agent_runner: MagicMock) -> None:
     assert kwargs["owner_id"] == "local"
     assert kwargs["catalog_name"] == "prod"
     assert kwargs["model"] == "test-model"
+    assert kwargs["context_window"] is None
 
 
 def test_turn_sse_error(client: TestClient, agent_runner: MagicMock) -> None:
@@ -378,7 +448,12 @@ def test_local_run_adapter_create_and_turn() -> None:
     session = MagicMock()
     session.id = _SESSION_ID
     session.state.owner_id = "alice"
-    manager.create.return_value = _SESSION_ID
+    manager.create.return_value = NewSession(
+        id=_SESSION_ID,
+        config=AgentConfig(
+            model="m", system_prompt="test", provider="openai", max_turns=3
+        ),
+    )
 
     def _send(
         text,
@@ -386,6 +461,7 @@ def test_local_run_adapter_create_and_turn() -> None:
         catalog_name=None,
         model=None,
         provider=None,
+        context_window=None,
         stream=False,
         on_chunk=None,
         cancel_event=None,
@@ -400,6 +476,12 @@ def test_local_run_adapter_create_and_turn() -> None:
                 final_message="yo",
                 stop_reason=StopReason.COMPLETED,
             ),
+            config=AgentConfig(
+                model="turned-model",
+                provider="turned-provider",
+                max_turns=1,
+                context_window=128_000,
+            ),
         )
 
     session.send.side_effect = _send
@@ -407,8 +489,8 @@ def test_local_run_adapter_create_and_turn() -> None:
     manager.set_name_if_empty.return_value = "hi"
 
     adapter = LocalRunAdapter(manager=manager)
-    session_id = adapter.create_session(owner_id="alice")
-    assert session_id == _SESSION_ID
+    created = adapter.create_session(owner_id="alice")
+    assert created.id == _SESSION_ID
     manager.create.assert_called_once()
     assert manager.create.call_args.kwargs["owner_id"] == "alice"
 
@@ -432,6 +514,10 @@ def test_local_run_adapter_create_and_turn() -> None:
         AgentEventType.TURN_DONE,
     ]
     assert events[0].data == {"id": _SESSION_ID, "name": "hi"}
+    # The completion reports the settings the turn ran on.
+    assert events[2].data["model"] == "turned-model"
+    assert events[2].data["provider"] == "turned-provider"
+    assert events[2].data["context_window"] == 128_000
     # The name is claimed before inference, from this turn's message.
     manager.set_name_if_empty.assert_called_once_with(_SESSION_ID, "hi")
 

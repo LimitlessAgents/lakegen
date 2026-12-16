@@ -1,8 +1,8 @@
 from __future__ import annotations
 
-import os
 import threading
 from collections.abc import Callable
+from dataclasses import replace
 from typing import TYPE_CHECKING
 
 from lakegen.agent import (
@@ -13,6 +13,7 @@ from lakegen.agent import (
     Conversation,
 )
 from lakegen.agent.model import CompressionScope
+from lakegen.agent.policy import ContextPolicy
 from lakegen.agent.serialization import serialize_agent_loop_result
 from lakegen.core.error.base import BaseError
 from lakegen.core.error.code import ErrorCode
@@ -82,6 +83,10 @@ class Session:
                     f"Session {self.id!r} not found.",
                 )
 
+    def _context_policy(self, agent_config: AgentConfig) -> ContextPolicy:
+        """The window follows the model this turn talks to."""
+        return replace(self.env.context_policy, window=agent_config.context_window)
+
     def _resolve_catalog(self, catalog_name: str | None) -> str:
         stored = self.state.catalog_name
         if stored is not None:
@@ -108,14 +113,16 @@ class Session:
         catalog_name: str | None = None,
         model: str | None = None,
         provider: str | None = None,
+        context_window: int | None = None,
         stream: bool = False,
         on_chunk: Callable[[StreamChunk], None] | None = None,
         cancel_event: threading.Event | None = None,
     ) -> SessionTurnResult:
         """Run one user turn. Serialized per session so messages stay consistent.
 
-        ``catalog_name`` is required on the first turn if the session has none yet.
-        ``model`` and ``provider`` apply to this turn only.
+        ``catalog_name`` is required on the first turn if the session has none
+        yet. The inference settings carried by this call apply to this turn and
+        become the session default for later turns.
         """
         if self._manager is not None:
             self._manager.pin_session(self.id)
@@ -124,16 +131,21 @@ class Session:
                 self._ensure_open()
                 effective_catalog = self._resolve_catalog(catalog_name)
 
-                base = self.state.config
-                agent_config = AgentConfig(
-                    model=model if model is not None else base.model,
-                    system_prompt=base.system_prompt,
-                    provider=provider if provider is not None else base.provider,
-                    max_turns=base.max_turns,
-                    # Endpoint is session-level like the system prompt: a turn may
-                    # change model/provider but not which API the session talks to.
-                    base_url=base.base_url,
+                previous = self.state.config
+                agent_config = previous.with_overrides(
+                    model=model,
+                    provider=provider,
+                    context_window=context_window,
                 )
+                self.env.require_provider(agent_config.provider)
+                switched = (agent_config.model, agent_config.provider) != (
+                    previous.model,
+                    previous.provider,
+                )
+                if switched:
+                    # Usage anchors were reported by another model and tokenizer.
+                    self.state.messages = self.state.messages.without_anchors()
+                self.state.config = agent_config
                 cancel = cancel_event if cancel_event is not None else threading.Event()
                 system_prompt = self._loop._build_prompt(
                     agent_config,
@@ -158,7 +170,7 @@ class Session:
                         stream=stream,
                         on_chunk=on_chunk,
                         cancel_event=cancel,
-                        context_policy=self.env.context_policy,
+                        context_policy=self._context_policy(agent_config),
                     )
                 except AgentLoopFailure as failure:
                     self._persist_result(
@@ -179,7 +191,11 @@ class Session:
                     tools,
                     cancel,
                 )
-                return SessionTurnResult(id=turn_id, result=loop_result)
+                return SessionTurnResult(
+                    id=turn_id,
+                    result=loop_result,
+                    config=agent_config,
+                )
         finally:
             if self._manager is not None:
                 self._manager.unpin_session(self.id)
@@ -205,6 +221,7 @@ class Session:
         )
         turn_id = self._persist_turn(
             loop_result,
+            agent_config,
             context_tokens=measurement.total,
             context_source=measurement.source,
         )
@@ -222,6 +239,7 @@ class Session:
     def _persist_turn(
         self,
         result: AgentLoopResult,
+        agent_config: AgentConfig,
         *,
         context_tokens: int | None = None,
         context_source: str | None = None,
@@ -229,13 +247,16 @@ class Session:
     ) -> int:
         # Store the turn exactly as the model saw it. A compressed or trimmed
         # turn is therefore still a self-consistent prefix: its token anchors
-        # describe the messages restored next time.
+        # describe the messages it contains.
         return self.env.agent_turn_repository.create(
             {
                 "session_id": self.id,
                 "result": serialize_agent_loop_result(result),
                 "context_tokens": context_tokens,
                 "context_source": context_source,
+                "model": agent_config.model,
+                "provider": agent_config.provider,
+                "context_window": agent_config.context_window,
             },
             connection=connection,
         )
@@ -255,7 +276,7 @@ class Session:
             return
 
         try:
-            policy = self.env.context_policy
+            policy = self._context_policy(agent_config)
             measurement = self.env.context_engine.measure(
                 history=self.state.messages,
                 system_prompt=system_prompt,
@@ -269,7 +290,8 @@ class Session:
                 self.state.messages,
                 router=self.env.inference_router,
                 provider=agent_config.provider,
-                model=os.getenv("COMPRESSION_MODEL") or agent_config.model,
+                model=agent_config.compression_model or agent_config.model,
+                compression_prompt=agent_config.compression_prompt,
                 cancel_event=cancel_event,
                 base_url=agent_config.base_url,
             )
@@ -313,7 +335,7 @@ class Session:
             config,
             owner_id=self.state.owner_id,
             parent_id=self.id,
-        )
+        ).id
 
     def close(self) -> bool:
         """Close the session and return whether it was already closed."""

@@ -81,8 +81,10 @@ def test_send_uses_per_turn_model(registered_catalogs, monkeypatch):
     monkeypatch.setattr(session._loop, "invoke", fake_invoke)
 
     session.send("hello", model="other-model")
+
+    # A turn's inference settings become the session default for later turns.
     assert captured["model"] == "other-model"
-    assert session.state.config.model == "test-model"
+    assert session.state.config.model == "other-model"
 
 
 def test_send_assigns_and_persists_turn_id(registered_catalogs, monkeypatch):
@@ -146,6 +148,9 @@ def test_send_assigns_and_persists_turn_id(registered_catalogs, monkeypatch):
             },
             "context_tokens": 123,
             "context_source": "estimated",
+            "model": "test-model",
+            "provider": "openai",
+            "context_window": 200_000,
         },
         connection=None,
     )

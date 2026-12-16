@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import json
-import os
 import threading
 from collections.abc import Callable, Iterator
 from typing import TYPE_CHECKING
@@ -103,7 +102,8 @@ class AgentLoop:
                         Conversation(messages=list(active_turn)),
                         router=self._router,
                         provider=agent_config.provider,
-                        model=os.getenv("COMPRESSION_MODEL") or agent_config.model,
+                        model=(agent_config.compression_model or agent_config.model),
+                        compression_prompt=agent_config.compression_prompt,
                         cancel_event=cancel_event,
                         base_url=agent_config.base_url,
                     )

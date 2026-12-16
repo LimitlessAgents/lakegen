@@ -10,8 +10,20 @@ from lakegen.core.error.code import ErrorCode
 from lakegen.core.persistence.repository.base import Repository
 
 _COLUMNS = """
-    id, result, summary, summary_kind, context_tokens, context_source, created_at
+    id, result, summary, summary_kind, context_tokens, context_source,
+    model, provider, context_window, created_at
 """
+
+# Columns the caller may set on create; anything else uses the column default.
+_INSERTABLE = (
+    "summary",
+    "summary_kind",
+    "context_tokens",
+    "context_source",
+    "model",
+    "provider",
+    "context_window",
+)
 
 
 class AgentTurnRepository(Repository):
@@ -31,7 +43,7 @@ class AgentTurnRepository(Repository):
             "session_id": session_id,
             "result": Jsonb(dict(result)),
         }
-        for field in ("summary", "summary_kind", "context_tokens", "context_source"):
+        for field in _INSERTABLE:
             value = payload.get(field)
             if value is not None:
                 row[field] = value

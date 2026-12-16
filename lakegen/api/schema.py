@@ -14,12 +14,23 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, TypeAdapte
 
 from lakegen.agent import StopReason
 from lakegen.api.run.runner import AgentEventType
-from lakegen.core.config import EnvConfig
 from lakegen.core.error.code import ErrorCode
+from lakegen.session.model import SessionSettings
 
 
 class APIModel(BaseModel):
     model_config = ConfigDict(extra="forbid")
+
+
+# Prompt text is kept verbatim, but must contain a non-whitespace character.
+_Prompt = Annotated[
+    str,
+    StringConstraints(min_length=1, max_length=100_000, pattern=r"\S"),
+]
+_ModelName = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, min_length=1, max_length=200),
+]
 
 
 class ErrorBody(APIModel):
@@ -39,8 +50,34 @@ class CatalogResponse(APIModel):
     warehouse: str | None = None
 
 
+class CreateSessionRequest(APIModel):
+    """Choices fixed for the whole session. Omitted fields keep the defaults."""
+
+    system_prompt: _Prompt | None = None
+    compression_prompt: _Prompt | None = None
+    model: _ModelName | None = None
+    provider: _ModelName | None = None
+    context_window: int | None = Field(None, ge=1_000)
+
+    def to_settings(self) -> SessionSettings:
+        return SessionSettings(**self.model_dump())
+
+
 class CreateSessionResponse(APIModel):
+    """The new session and what it will run on.
+
+    The flags say whether a custom prompt was used; the hashes say which text
+    it is, so a caller can verify it without receiving the prompt.
+    """
+
     id: str
+    model: str
+    provider: str
+    context_window: int
+    uses_custom_system_prompt: bool
+    uses_custom_compression_prompt: bool
+    system_prompt_sha256: str
+    compression_prompt_sha256: str
 
 
 class SessionResponse(APIModel):
@@ -60,13 +97,13 @@ class RenameSessionRequest(APIModel):
 
 
 class TurnRequest(APIModel):
+    """One turn. Omitted inference fields keep the session's current values."""
+
     text: str = Field(min_length=1)
     catalog_name: str | None = None
-    model: str = Field(
-        default_factory=lambda: EnvConfig.from_env().model,
-        json_schema_extra={"default": EnvConfig.default().model},
-    )
-    provider: str = Field(default=EnvConfig.default().provider)
+    model: _ModelName | None = None
+    provider: _ModelName | None = None
+    context_window: int | None = Field(None, ge=1_000)
 
 
 class TextDeltaData(APIModel):
@@ -76,6 +113,9 @@ class TextDeltaData(APIModel):
 class TurnDoneData(APIModel):
     final_message: str
     stop_reason: StopReason
+    model: str
+    provider: str
+    context_window: int
 
 
 class SessionNamedData(APIModel):

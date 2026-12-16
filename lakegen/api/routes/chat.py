@@ -83,6 +83,7 @@ async def run_turn(
                     catalog_name=body.catalog_name,
                     model=body.model,
                     provider=body.provider,
+                    context_window=body.context_window,
                     on_event=on_event,
                     cancel_event=cancel_event,
                 )

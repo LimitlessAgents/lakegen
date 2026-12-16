@@ -26,9 +26,31 @@ class SessionState:
 
 
 @dataclass(frozen=True)
+class SessionSettings:
+    """What a caller may choose at session creation. ``None`` keeps the default."""
+
+    system_prompt: str | None = None
+    compression_prompt: str | None = None
+    model: str | None = None
+    provider: str | None = None
+    context_window: int | None = None
+
+
+@dataclass(frozen=True)
+class NewSession:
+    """A created session with the config it will run on."""
+
+    id: str
+    config: AgentConfig
+
+
+@dataclass(frozen=True)
 class SessionTurnResult:
+    """A finished turn, with the config it actually ran on."""
+
     id: int
     result: AgentLoopResult
+    config: AgentConfig
 
 
 @dataclass(frozen=True)

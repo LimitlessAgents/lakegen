@@ -3,6 +3,7 @@ from __future__ import annotations
 import os
 import threading
 import uuid
+from dataclasses import asdict
 from datetime import datetime
 
 from lakegen.agent import AgentConfig, Conversation
@@ -11,10 +12,15 @@ from lakegen.core.config import EnvConfig
 from lakegen.core.error.base import BaseError
 from lakegen.core.error.code import ErrorCode
 from lakegen.inference import Message, Role
-from lakegen.prompt import SYSTEM_PROMPT as _DEFAULT_SYSTEM_PROMPT
 from lakegen.session.cache import SessionCache
 from lakegen.session.environment import Environment
-from lakegen.session.model import AgentTurnInfo, SessionInfo, SessionState
+from lakegen.session.model import (
+    AgentTurnInfo,
+    NewSession,
+    SessionInfo,
+    SessionSettings,
+    SessionState,
+)
 from lakegen.session.session import Session
 
 _DEFAULT_MAX_TURNS = 10
@@ -49,6 +55,15 @@ def _int_env(name: str, default: int) -> int:
         return default
 
 
+def _non_default[T](value: T, default: T) -> T | None:
+    """Store ``None`` for a default, so a later default change still applies."""
+    return None if value == default else value
+
+
+def _first_present[T](*values: T | None) -> T | None:
+    return next((value for value in values if value is not None), None)
+
+
 class SessionManager:
     """Owns session persistence and a bounded in-process session cache."""
 
@@ -78,9 +93,10 @@ class SessionManager:
     def _default_agent_config(self) -> AgentConfig:
         return AgentConfig(
             model=self.config.model,
-            system_prompt=_DEFAULT_SYSTEM_PROMPT,
             provider=self.config.provider,
             max_turns=_DEFAULT_MAX_TURNS,
+            compression_model=self.config.compression_model,
+            context_window=self.env.context_policy.window,
             base_url=self.config.base_url,
         )
 
@@ -107,19 +123,25 @@ class SessionManager:
         config: AgentConfig | None = None,
         *,
         owner_id: str,
+        settings: SessionSettings | None = None,
         catalog_name: str | None = None,
         parent_id: str | None = None,
-    ) -> str:
+    ) -> NewSession:
         """Create a new session. Pass ``parent_id`` for a subagent thread.
 
-        Returns the new session id; use :meth:`get` before running turns.
+        Returns the new session; use :meth:`get` before running turns.
 
-        Omitting ``config`` uses session defaults. Root sessions may omit
+        ``config`` is the full config to start from; ``settings`` layers a
+        caller's choices over the defaults. Root sessions may omit
         ``catalog_name``; it must be supplied on the first turn. Child sessions
         inherit the parent's active catalog.
         """
+        defaults = self._default_agent_config()
         if config is None:
-            config = self._default_agent_config()
+            config = defaults
+        if settings is not None:
+            config = config.with_overrides(**asdict(settings))
+        self.env.require_provider(config.provider)
 
         with self._lock:
             if parent_id is not None and parent_id in self._deleting:
@@ -152,6 +174,20 @@ class SessionManager:
                     "id": session_id,
                     "owner_id": owner_id,
                     "catalog_name": catalog_name,
+                    "system_prompt": _non_default(
+                        config.system_prompt, defaults.system_prompt
+                    ),
+                    "compression_prompt": _non_default(
+                        config.compression_prompt, defaults.compression_prompt
+                    ),
+                    "compression_model": _non_default(
+                        config.compression_model, defaults.compression_model
+                    ),
+                    "model": _non_default(config.model, defaults.model),
+                    "provider": _non_default(config.provider, defaults.provider),
+                    "context_window": _non_default(
+                        config.context_window, defaults.context_window
+                    ),
                 }
             )
             self._cache.set(session_id, session)
@@ -161,7 +197,7 @@ class SessionManager:
                 if parent is not None:
                     parent.state.children.append(session_id)
 
-            return session_id
+            return NewSession(id=session_id, config=config)
 
     def get(self, session_id: str) -> Session:
         with self._lock:
@@ -312,22 +348,26 @@ class SessionManager:
                 "id > %s",
                 (summary_row["id"],),
             )
-            messages = [
-                Message(role=Role.USER, content=summary, is_summary=True),
-                *conversation_from_turn_rows(turn_rows).messages,
-            ]
+            messages = Conversation(
+                [
+                    Message(role=Role.USER, content=summary, is_summary=True),
+                    *conversation_from_turn_rows(turn_rows).messages,
+                ]
+            )
         else:
-            messages = conversation_from_turn_rows(
-                self.env.agent_turn_repository.list(session_id, 0, None)
-            ).messages
+            turn_rows = self.env.agent_turn_repository.list(session_id, 0, None)
+            messages = conversation_from_turn_rows(turn_rows)
 
         state = SessionState(
             id=session_id,
-            config=self._default_agent_config(),
+            config=self._restored_config(
+                row,
+                turn_rows[0] if turn_rows else summary_row,
+            ),
             owner_id=str(row["owner_id"]),
             catalog_name=self._optional_catalog_name(row),
             created_at=self._created_at(row),
-            messages=Conversation(messages=messages),
+            messages=messages.without_anchors(),
         )
         return Session(state=state, env=self.env, manager=self)
 
@@ -337,6 +377,35 @@ class SessionManager:
             return parent.state.catalog_name
         row = self.env.session_repository.get(parent_id)
         return self._optional_catalog_name(row)
+
+    def _restored_config(
+        self,
+        row: dict[str, object],
+        last_turn: dict[str, object] | None,
+    ) -> AgentConfig:
+        """Rebuild the config the session ran on.
+
+        Prompts are fixed at creation and come from the session row. Inference
+        settings may have changed, so the newest turn is the truth; the session
+        row holds the ones it was created with.
+        """
+        return self._default_agent_config().with_overrides(
+            system_prompt=self._optional_string(row, "system_prompt"),
+            compression_prompt=self._optional_string(row, "compression_prompt"),
+            compression_model=self._optional_string(row, "compression_model"),
+            model=_first_present(
+                self._optional_string(last_turn, "model"),
+                self._optional_string(row, "model"),
+            ),
+            provider=_first_present(
+                self._optional_string(last_turn, "provider"),
+                self._optional_string(row, "provider"),
+            ),
+            context_window=_first_present(
+                self._optional_int(last_turn, "context_window"),
+                self._optional_int(row, "context_window"),
+            ),
+        )
 
     @staticmethod
     def _optional_catalog_name(row: dict[str, object]) -> str | None:
@@ -366,11 +435,11 @@ class SessionManager:
         )
 
     @staticmethod
-    def _optional_string(row: dict[str, object], field: str) -> str | None:
-        value = row.get(field)
+    def _optional_string(row: dict[str, object] | None, field: str) -> str | None:
+        value = (row or {}).get(field)
         return value if isinstance(value, str) else None
 
     @staticmethod
-    def _optional_int(row: dict[str, object], field: str) -> int | None:
-        value = row.get(field)
+    def _optional_int(row: dict[str, object] | None, field: str) -> int | None:
+        value = (row or {}).get(field)
         return value if isinstance(value, int) and not isinstance(value, bool) else None

@@ -97,6 +97,12 @@ def test_create_inserts_session() -> None:
             "owner_id": "user-1",
             "name": "Test",
             "catalog_name": None,
+            "system_prompt": None,
+            "compression_prompt": None,
+            "compression_model": None,
+            "model": None,
+            "provider": None,
+            "context_window": None,
         },
     )
 

@@ -7,7 +7,6 @@ from typing import Literal
 
 from lakegen.agent.model import CompressionEvent, CompressionScope, Conversation
 from lakegen.inference import ChatRequest, Message, Role, Router
-from lakegen.prompt import COMPRESSION_PROMPT
 from lakegen.tool.model import ToolDefinition
 
 _COMPRESS_INSTRUCTION = "Now write the compressed summary of the conversation above."
@@ -108,6 +107,7 @@ class ContextEngine:
         router: Router,
         provider: str,
         model: str,
+        compression_prompt: str,
         cancel_event: threading.Event,
         base_url: str | None = None,
     ) -> Compression | None:
@@ -123,6 +123,7 @@ class ContextEngine:
             router=router,
             provider=provider,
             model=model,
+            compression_prompt=compression_prompt,
             cancel_event=cancel_event,
             base_url=base_url,
         )
@@ -227,12 +228,13 @@ class ContextEngine:
         router: Router,
         provider: str,
         model: str,
+        compression_prompt: str,
         cancel_event: threading.Event,
         base_url: str | None,
     ) -> Message | None:
         request = ChatRequest(
             model=model,
-            system_prompt=COMPRESSION_PROMPT,
+            system_prompt=compression_prompt,
             messages=[
                 *messages,
                 Message(role=Role.USER, content=_COMPRESS_INSTRUCTION),

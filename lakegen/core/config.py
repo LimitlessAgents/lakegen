@@ -5,6 +5,7 @@ from dataclasses import dataclass
 
 ENV_OPENAI_MODEL = "OPENAI_MODEL"
 ENV_OPENAI_BASE_URL = "OPENAI_BASE_URL"
+ENV_COMPRESSION_MODEL = "COMPRESSION_MODEL"
 
 
 @dataclass(frozen=True)
@@ -22,6 +23,8 @@ class EnvConfig:
     base_url: str | None = None
     model: str = "gpt-4o-mini"
     provider: str = "openai"
+    # ``None`` runs compression on the turn's model.
+    compression_model: str | None = None
 
     @classmethod
     def default(cls) -> "EnvConfig":
@@ -39,4 +42,8 @@ class EnvConfig:
             base_url=os.environ.get(ENV_OPENAI_BASE_URL, defaults.base_url),
             model=os.environ.get(ENV_OPENAI_MODEL, defaults.model),
             provider=defaults.provider,
+            compression_model=os.environ.get(
+                ENV_COMPRESSION_MODEL,
+                defaults.compression_model,
+            ),
         )

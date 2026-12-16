@@ -4,6 +4,7 @@ from unittest.mock import MagicMock
 from lakegen.agent.model import CompressionScope, Conversation
 from lakegen.agent.policy import ContextPolicy, TurnCompressionState
 from lakegen.inference import Message, Role, StreamChunk, TokenUsage
+from lakegen.prompt import COMPRESSION_PROMPT
 from lakegen.session.context import ContextEngine
 from lakegen.tool.model import ToolCall
 
@@ -107,6 +108,7 @@ def test_history_compression_replaces_all_history_with_the_summary() -> None:
         router=router,
         provider="openai",
         model="gpt-4o",
+        compression_prompt=COMPRESSION_PROMPT,
         cancel_event=threading.Event(),
     )
 
@@ -146,6 +148,7 @@ def test_turn_compression_keeps_the_request_and_latest_iteration() -> None:
         router=router,
         provider="openai",
         model="gpt-4o",
+        compression_prompt=COMPRESSION_PROMPT,
         cancel_event=threading.Event(),
     )
 
@@ -184,6 +187,7 @@ def test_turn_compression_skips_a_single_iteration() -> None:
             router=MagicMock(),
             provider="openai",
             model="gpt-4o",
+            compression_prompt=COMPRESSION_PROMPT,
             cancel_event=threading.Event(),
         )
         is None
@@ -208,6 +212,7 @@ def test_compression_aborts_on_cancel() -> None:
             router=router,
             provider="openai",
             model="gpt-4o",
+            compression_prompt=COMPRESSION_PROMPT,
             cancel_event=cancel_event,
         )
         is None
@@ -261,11 +266,29 @@ def test_compress_forwards_the_session_endpoint() -> None:
         router=router,
         provider="openai",
         model="gpt-4o",
+        compression_prompt=COMPRESSION_PROMPT,
         cancel_event=threading.Event(),
         base_url="https://openrouter.ai/api/v1",
     )
 
     assert router.stream.call_args.args[1].base_url == "https://openrouter.ai/api/v1"
+
+
+def test_compress_uses_the_given_compression_prompt() -> None:
+    router = MagicMock()
+    _stream(router, "summary")
+
+    ContextEngine().compress(
+        CompressionScope.HISTORY,
+        Conversation(messages=[Message(role=Role.USER, content="hello")]),
+        router=router,
+        provider="openai",
+        model="gpt-4o",
+        compression_prompt="Custom summary rules.",
+        cancel_event=threading.Event(),
+    )
+
+    assert router.stream.call_args.args[1].system_prompt == "Custom summary rules."
 
 
 def test_policy_reads_the_window_from_the_environment(monkeypatch) -> None:

@@ -9,9 +9,11 @@ from lakegen.core.error.code import ErrorCode
 from lakegen.inference import StreamChunk
 from lakegen.session import (
     AgentTurnInfo,
+    NewSession,
     Session,
     SessionInfo,
     SessionManager,
+    SessionSettings,
     derive_session_name,
 )
 from lakegen.session.environment import Environment
@@ -28,8 +30,13 @@ class LocalRunAdapter:
     ) -> None:
         self._manager = manager if manager is not None else SessionManager(env=env)
 
-    def create_session(self, *, owner_id: str) -> str:
-        return self._manager.create(owner_id=owner_id)
+    def create_session(
+        self,
+        *,
+        owner_id: str,
+        settings: SessionSettings | None = None,
+    ) -> NewSession:
+        return self._manager.create(owner_id=owner_id, settings=settings)
 
     def list_sessions(self, *, owner_id: str, offset: int = 0) -> list[SessionInfo]:
         return self._manager.list(owner_id=owner_id, offset=offset)
@@ -66,6 +73,7 @@ class LocalRunAdapter:
         catalog_name: str | None = None,
         model: str | None = None,
         provider: str | None = None,
+        context_window: int | None = None,
         on_event: Callable[[AgentEvent], None] | None = None,
         cancel_event: threading.Event,
     ) -> TurnResult:
@@ -107,11 +115,13 @@ class LocalRunAdapter:
             catalog_name=catalog_name,
             model=model,
             provider=provider,
+            context_window=context_window,
             stream=True,
             on_chunk=_on_chunk,
             cancel_event=cancel_event,
         )
 
+        config = result.config
         turn = TurnResult(
             final_message=result.result.final_message,
             stop_reason=result.result.stop_reason,
@@ -123,6 +133,10 @@ class LocalRunAdapter:
                     data={
                         "final_message": turn.final_message,
                         "stop_reason": turn.stop_reason.value,
+                        # What actually ran: a turn may omit these fields.
+                        "model": config.model,
+                        "provider": config.provider,
+                        "context_window": config.context_window,
                     },
                 )
             )

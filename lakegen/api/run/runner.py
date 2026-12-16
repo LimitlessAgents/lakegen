@@ -7,7 +7,12 @@ from enum import StrEnum
 from typing import Any, Protocol, runtime_checkable
 
 from lakegen.agent import StopReason
-from lakegen.session.model import AgentTurnInfo, SessionInfo
+from lakegen.session.model import (
+    AgentTurnInfo,
+    NewSession,
+    SessionInfo,
+    SessionSettings,
+)
 
 
 class AgentEventType(StrEnum):
@@ -36,7 +41,12 @@ class TurnResult:
 
 @runtime_checkable
 class AgentRunner(Protocol):
-    def create_session(self, *, owner_id: str) -> str: ...
+    def create_session(
+        self,
+        *,
+        owner_id: str,
+        settings: SessionSettings | None = None,
+    ) -> NewSession: ...
 
     def list_sessions(
         self,
@@ -67,6 +77,7 @@ class AgentRunner(Protocol):
         catalog_name: str | None = None,
         model: str | None = None,
         provider: str | None = None,
+        context_window: int | None = None,
         on_event: Callable[[AgentEvent], None] | None = None,
         cancel_event: threading.Event,
     ) -> TurnResult: ...

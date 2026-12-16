@@ -12,6 +12,22 @@ from lakegen.core.persistence.migrations import migrate
 _SCHEMA_PATH = Path(__file__).with_name("schema")
 
 
+def _statements(sql_text: str) -> list[str]:
+    """Split one schema file into statements.
+
+    Full-line ``--`` comments are removed first: a comment may contain a
+    semicolon, and splitting inside it would send half a sentence to the server.
+    """
+    lines = [
+        line for line in sql_text.splitlines() if not line.lstrip().startswith("--")
+    ]
+    return [
+        statement.strip()
+        for statement in "\n".join(lines).split(";")
+        if statement.strip()
+    ]
+
+
 class PostgresPersistence:
     def __init__(
         self,
@@ -43,12 +59,7 @@ class PostgresPersistence:
         with self.transaction() as connection:
             migrate(connection)
             for schema_file in sorted(_SCHEMA_PATH.glob("*.sql")):
-                statements = [
-                    statement.strip()
-                    for statement in schema_file.read_text().split(";")
-                    if statement.strip()
-                ]
-                for statement in statements:
+                for statement in _statements(schema_file.read_text()):
                     connection.execute(statement)
 
     def insert(
