@@ -3,6 +3,7 @@ from unittest.mock import MagicMock
 import pytest
 
 from lakegen.core.persistence import PostgresPersistence
+from lakegen.core.persistence.postgres import _statements
 
 
 def test_store_uses_parameterized_insert(mocker) -> None:
@@ -37,6 +38,11 @@ def test_ensure_schema_applies_schema_sql(mocker) -> None:
         "CREATE INDEX IF NOT EXISTS agent_turns_session_id_created_at_idx" in s
         for s in statements
     )
+
+
+def test_statements_ignore_semicolons_in_comments() -> None:
+    sql_text = "-- a `;` in a comment\nALTER TABLE t ADD COLUMN a INT;\n"
+    assert _statements(sql_text) == ["ALTER TABLE t ADD COLUMN a INT"]
 
 
 def test_ensure_schema_requires_configuration(monkeypatch) -> None:

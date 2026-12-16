@@ -1,7 +1,11 @@
-from dataclasses import dataclass, field
+from __future__ import annotations
+
+import hashlib
+from dataclasses import dataclass, field, replace
 from enum import StrEnum
 
 from lakegen.inference import Message
+from lakegen.prompt import COMPRESSION_PROMPT, SYSTEM_PROMPT
 
 
 class StopReason(StrEnum):
@@ -53,11 +57,61 @@ class AgentLoopFailure(Exception):
         super().__init__(str(error))
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, kw_only=True)
 class AgentConfig:
     model: str
-    system_prompt: str
     provider: str
     max_turns: int
+    # Both prompts default to the built-in text. Independent of each other:
+    # compression has its own job and its own transcript.
+    system_prompt: str = SYSTEM_PROMPT
+    compression_prompt: str = COMPRESSION_PROMPT
+    # ``None`` compresses with the turn's model.
+    compression_model: str | None = None
+    context_window: int = 200_000
     # Endpoint for OpenAI-compatible providers; ``None`` keeps the SDK default.
     base_url: str | None = None
+
+    def with_overrides(
+        self,
+        *,
+        model: str | None = None,
+        provider: str | None = None,
+        system_prompt: str | None = None,
+        compression_prompt: str | None = None,
+        context_window: int | None = None,
+    ) -> AgentConfig:
+        """Layer explicit settings on top. ``None`` keeps the current value."""
+        return replace(
+            self,
+            model=model if model is not None else self.model,
+            provider=provider if provider is not None else self.provider,
+            system_prompt=(
+                system_prompt if system_prompt is not None else self.system_prompt
+            ),
+            compression_prompt=(
+                compression_prompt
+                if compression_prompt is not None
+                else self.compression_prompt
+            ),
+            context_window=(
+                context_window if context_window is not None else self.context_window
+            ),
+        )
+
+    @property
+    def uses_custom_system_prompt(self) -> bool:
+        return self.system_prompt != SYSTEM_PROMPT
+
+    @property
+    def uses_custom_compression_prompt(self) -> bool:
+        return self.compression_prompt != COMPRESSION_PROMPT
+
+    @property
+    def system_prompt_sha256(self) -> str:
+        """Lets a caller verify the exact text the session runs on."""
+        return hashlib.sha256(self.system_prompt.encode()).hexdigest()
+
+    @property
+    def compression_prompt_sha256(self) -> str:
+        return hashlib.sha256(self.compression_prompt.encode()).hexdigest()

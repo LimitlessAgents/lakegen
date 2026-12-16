@@ -8,7 +8,7 @@ from lakegen.session.session import Session
 
 def open_session(mgr: SessionManager, *args, **kwargs) -> Session:
     """Create a session and return the cached instance via get()."""
-    return mgr.get(mgr.create(*args, **kwargs))
+    return mgr.get(mgr.create(*args, **kwargs).id)
 
 
 def pytest_configure(config: pytest.Config) -> None:

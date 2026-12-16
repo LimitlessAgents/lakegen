@@ -17,6 +17,8 @@ class SessionRepository(Repository):
             "owner_id": self._required_string(payload, "owner_id"),
             "name": payload.get("name"),
             "catalog_name": payload.get("catalog_name"),
+            "system_prompt": payload.get("system_prompt"),
+            "compression_prompt": payload.get("compression_prompt"),
         }
 
         try:
@@ -29,7 +31,12 @@ class SessionRepository(Repository):
 
     def get(self, identifier: str) -> dict[str, object]:
         row = self._database.fetch_one(
-            "SELECT id, owner_id, name, catalog_name, created_at FROM sessions WHERE id = %s",
+            """
+            SELECT id, owner_id, name, catalog_name, created_at,
+                   system_prompt, compression_prompt
+            FROM sessions
+            WHERE id = %s
+            """,
             (identifier,),
         )
         if row is None:

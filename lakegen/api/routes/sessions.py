@@ -9,6 +9,7 @@ from lakegen.api.deps import get_agent_runner, require_principal
 from lakegen.api.responses import SERVICE_ERROR_RESPONSES
 from lakegen.api.run.runner import AgentRunner
 from lakegen.api.schema import (
+    CreateSessionRequest,
     CreateSessionResponse,
     RenameSessionRequest,
     SessionResponse,
@@ -45,9 +46,23 @@ def list_sessions(
 def create_session(
     _principal: Principal = Depends(require_principal),
     agent_runner: AgentRunner = Depends(get_agent_runner),
+    body: CreateSessionRequest | None = None,
 ) -> CreateSessionResponse:
-    session_id = agent_runner.create_session(owner_id=_principal.id)
-    return CreateSessionResponse(id=session_id)
+    created = agent_runner.create_session(
+        owner_id=_principal.id,
+        settings=body.to_settings() if body is not None else None,
+    )
+    config = created.config
+    return CreateSessionResponse(
+        id=created.id,
+        model=config.model,
+        provider=config.provider,
+        context_window=config.context_window,
+        uses_custom_system_prompt=config.uses_custom_system_prompt,
+        uses_custom_compression_prompt=config.uses_custom_compression_prompt,
+        system_prompt_sha256=config.system_prompt_sha256,
+        compression_prompt_sha256=config.compression_prompt_sha256,
+    )
 
 
 @router.patch("/{session_id}", status_code=status.HTTP_204_NO_CONTENT)

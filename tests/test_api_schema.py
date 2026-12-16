@@ -54,11 +54,18 @@ def test_stream_turn_done() -> None:
     event = stream_event_adapter.validate_python(
         {
             "type": "turn_done",
-            "data": {"final_message": "hello", "stop_reason": "completed"},
+            "data": {
+                "final_message": "hello",
+                "stop_reason": "completed",
+                "model": "gpt-4o",
+                "provider": "openai",
+                "context_window": 200_000,
+            },
         }
     )
     assert isinstance(event, TurnDoneEvent)
     assert event.data.stop_reason is StopReason.COMPLETED
+    assert event.data.model == "gpt-4o"
 
 
 def test_error_body_is_client_facing() -> None:
@@ -69,22 +76,18 @@ def test_error_body_is_client_facing() -> None:
     }
 
 
-def test_turn_request_default_model_fallback(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delenv("OPENAI_MODEL", raising=False)
+def test_turn_request_leaves_inference_to_the_session() -> None:
     request = TurnRequest.model_validate({"text": "hello"})
-    assert request.model == "gpt-4o-mini"
-    assert request.provider == "openai"
+
+    assert request.model is None
+    assert request.provider is None
+    assert request.context_window is None
 
 
-def test_turn_request_default_model_from_env(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("OPENAI_MODEL", "gpt-4o")
-    request = TurnRequest.model_validate({"text": "hello"})
-    assert request.model == "gpt-4o"
+def test_turn_request_keeps_explicit_inference() -> None:
+    request = TurnRequest.model_validate(
+        {"text": "hello", "model": "custom-override", "context_window": 64_000}
+    )
 
-
-def test_turn_request_explicit_model_overrides_env(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setenv("OPENAI_MODEL", "gpt-4o")
-    request = TurnRequest.model_validate({"text": "hello", "model": "custom-override"})
     assert request.model == "custom-override"
+    assert request.context_window == 64_000
