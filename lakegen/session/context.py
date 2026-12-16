@@ -2,8 +2,9 @@ from __future__ import annotations
 
 import json
 import threading
+from collections.abc import Mapping
 from dataclasses import asdict, dataclass, replace
-from typing import Literal
+from typing import Any, Literal
 
 from lakegen.agent.model import CompressionEvent, CompressionScope, Conversation
 from lakegen.helper import phoenix as tracing
@@ -111,6 +112,7 @@ class ContextEngine:
         compression_prompt: str,
         cancel_event: threading.Event,
         base_url: str | None = None,
+        trace_attributes: Mapping[str, Any] | None = None,
     ) -> Compression | None:
         """Replace old messages with one summary, or return ``None`` when
         there is nothing safe to compress."""
@@ -127,6 +129,7 @@ class ContextEngine:
             compression_prompt=compression_prompt,
             cancel_event=cancel_event,
             base_url=base_url,
+            trace_attributes=trace_attributes,
         )
         if summary is None:
             return None
@@ -232,6 +235,7 @@ class ContextEngine:
         compression_prompt: str,
         cancel_event: threading.Event,
         base_url: str | None,
+        trace_attributes: Mapping[str, Any] | None = None,
     ) -> Message | None:
         request = ChatRequest(
             model=model,
@@ -253,8 +257,13 @@ class ContextEngine:
         with tracing.span(
             "llm.compress",
             kind=tracing.SpanKind.LLM,
-            model=model,
-            provider=provider,
+            # ``model`` is the compression model, which may differ from the
+            # turn's model in ``trace_attributes``.
+            attributes={
+                **(trace_attributes or {}),
+                "model": model,
+                "provider": provider,
+            },
             stream=True,
         ) as traced:
             traced.set_prompt(prompt)

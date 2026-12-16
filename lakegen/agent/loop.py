@@ -108,6 +108,7 @@ class AgentLoop:
                         compression_prompt=agent_config.compression_prompt,
                         cancel_event=cancel_event,
                         base_url=agent_config.base_url,
+                        trace_attributes=tracing.agent_attributes(agent_config),
                     )
                 except Exception:  # noqa: BLE001
                     # Summarization is best-effort: a provider failure must not
@@ -263,7 +264,7 @@ class AgentLoop:
                 )
 
                 chat_response = self._complete(
-                    provider=agent_config.provider,
+                    agent_config=agent_config,
                     request=chat_request,
                     stream=stream,
                     on_chunk=capture_chunk,
@@ -344,18 +345,18 @@ class AgentLoop:
 
     def _complete(
         self,
-        provider: str,
+        agent_config: AgentConfig,
         request: ChatRequest,
         stream: bool,
         on_chunk: Callable[[StreamChunk], None] | None,
         cancel_event: threading.Event,
         prompt: tracing.PromptRef | None = None,
     ) -> Message:
+        provider = agent_config.provider
         with tracing.span(
             "llm.complete",
             kind=tracing.SpanKind.LLM,
-            model=request.model,
-            provider=provider,
+            attributes=tracing.agent_attributes(agent_config),
             stream=stream,
         ) as traced:
             if prompt is not None:

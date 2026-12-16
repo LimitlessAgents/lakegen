@@ -157,10 +157,11 @@ class Session:
                     tracing.span(
                         "turn",
                         kind=tracing.SpanKind.AGENT,
-                        attributes={"session.id": self.id},
-                        model=agent_config.model,
-                        provider=agent_config.provider,
-                        catalog=effective_catalog,
+                        attributes={
+                            "session.id": self.id,
+                            "catalog": effective_catalog,
+                            **tracing.agent_attributes(agent_config),
+                        },
                     ) as turn,
                 ):
                     turn.set_input(user_text)
@@ -338,6 +339,7 @@ class Session:
                 compression_prompt=agent_config.compression_prompt,
                 cancel_event=cancel_event,
                 base_url=agent_config.base_url,
+                trace_attributes=tracing.agent_attributes(agent_config),
             )
             if compression is None:
                 return

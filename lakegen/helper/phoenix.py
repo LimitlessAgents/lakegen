@@ -39,6 +39,8 @@ from typing import TYPE_CHECKING, Any
 if TYPE_CHECKING:
     from opentelemetry.trace import Span as OtelSpan
 
+    from lakegen.agent.model import AgentConfig
+
 TRACING_ENV = "LAKEGEN_TRACING"
 _ENDPOINT_ENV = "PHOENIX_COLLECTOR_ENDPOINT"
 _FALSY = {"0", "false", "no", "off"}
@@ -318,6 +320,18 @@ def resolve_prompt(
         template=template,
         version=sync_prompt(name, template, model=model, provider=provider),
     )
+
+
+def agent_attributes(agent_config: AgentConfig) -> dict[str, Any]:
+    """Span attributes describing the agent configuration a span ran under."""
+    return {
+        "model": agent_config.model,
+        "provider": agent_config.provider,
+        "uses_custom_system_prompt": agent_config.uses_custom_system_prompt,
+        "uses_custom_compression_prompt": agent_config.uses_custom_compression_prompt,
+        "system_prompt_sha256": agent_config.system_prompt_sha256,
+        "compression_prompt_sha256": agent_config.compression_prompt_sha256,
+    }
 
 
 def _tracer() -> Any | None:

@@ -204,6 +204,16 @@ def test_send_traces_the_turn_tree(exporter) -> None:
     assert turn.attributes["openinference.span.kind"] == "AGENT"
     assert turn.attributes["session.id"] == session.id
     assert turn.attributes["model"] == "test-model"
+    assert turn.attributes["provider"] == "openai"
+    assert turn.attributes["uses_custom_system_prompt"] is True
+    assert turn.attributes["uses_custom_compression_prompt"] is False
+    assert (
+        turn.attributes["system_prompt_sha256"] == hashlib.sha256(b"test").hexdigest()
+    )
+    assert (
+        turn.attributes["compression_prompt_sha256"]
+        == hashlib.sha256(COMPRESSION_PROMPT.encode("utf-8")).hexdigest()
+    )
     assert turn.attributes["input.value"] == "go"
     assert turn.attributes["output.value"] == "done"
     assert turn.attributes["stop_reason"] == "completed"
@@ -213,6 +223,17 @@ def test_send_traces_the_turn_tree(exporter) -> None:
     for span in llm_spans:
         assert span.attributes["openinference.span.kind"] == "LLM"
         assert span.attributes["model"] == "test-model"
+        assert span.attributes["provider"] == "openai"
+        assert span.attributes["uses_custom_system_prompt"] is True
+        assert span.attributes["uses_custom_compression_prompt"] is False
+        assert (
+            span.attributes["system_prompt_sha256"]
+            == hashlib.sha256(b"test").hexdigest()
+        )
+        assert (
+            span.attributes["compression_prompt_sha256"]
+            == hashlib.sha256(COMPRESSION_PROMPT.encode("utf-8")).hexdigest()
+        )
         assert span.parent.span_id == turn.context.span_id
 
     # Token counts are only known for the call that reported usage.
@@ -381,6 +402,16 @@ def test_default_session_tags_llm_spans_with_system_prompt_version(
         assert span.attributes["llm.prompt_template.template"] == SYSTEM_PROMPT
         assert span.attributes["llm.prompt_template.version"] == "pv-1"
         assert "llm.prompt_template.variables" not in span.attributes
+        assert span.attributes["uses_custom_system_prompt"] is False
+        assert span.attributes["uses_custom_compression_prompt"] is False
+        assert (
+            span.attributes["system_prompt_sha256"]
+            == hashlib.sha256(SYSTEM_PROMPT.encode("utf-8")).hexdigest()
+        )
+        assert (
+            span.attributes["compression_prompt_sha256"]
+            == hashlib.sha256(COMPRESSION_PROMPT.encode("utf-8")).hexdigest()
+        )
 
 
 def test_compression_tags_llm_span_with_compression_prompt_version(
@@ -421,6 +452,59 @@ def test_compression_tags_llm_span_with_compression_prompt_version(
     )
     assert compress_span.attributes["llm.prompt_template.version"] == "pv-1"
     assert compress_span.attributes["llm.token_count.total"] == 60
+
+
+def test_compression_span_records_agent_metadata_and_actual_model(exporter) -> None:
+    config = AgentConfig(
+        model="main-model",
+        provider="anthropic",
+        max_turns=2,
+        system_prompt="custom system",
+        compression_prompt="custom compression",
+        compression_model="cheap-model",
+    )
+    router = MagicMock()
+
+    def fake_stream(
+        provider: str, request: ChatRequest, *, cancel_event: threading.Event
+    ):
+        yield StreamChunk(text="summary", done=True, tokens=TokenUsage(5, 1, 6))
+
+    router.stream.side_effect = fake_stream
+    conversation = Conversation(
+        messages=[
+            Message(role=Role.USER, content="old"),
+            Message(role=Role.ASSISTANT, content="old answer"),
+        ]
+    )
+
+    ContextEngine().compress(
+        CompressionScope.HISTORY,
+        conversation,
+        router=router,
+        provider=config.provider,
+        model=config.compression_model or config.model,
+        compression_prompt=config.compression_prompt,
+        cancel_event=threading.Event(),
+        trace_attributes=tracing.agent_attributes(config),
+    )
+
+    compress_span = next(
+        span for span in exporter.get_finished_spans() if span.name == "llm.compress"
+    )
+    # The span keeps the model that actually ran the compression call.
+    assert compress_span.attributes["model"] == "cheap-model"
+    assert compress_span.attributes["provider"] == "anthropic"
+    assert compress_span.attributes["uses_custom_system_prompt"] is True
+    assert compress_span.attributes["uses_custom_compression_prompt"] is True
+    assert (
+        compress_span.attributes["system_prompt_sha256"]
+        == hashlib.sha256(b"custom system").hexdigest()
+    )
+    assert (
+        compress_span.attributes["compression_prompt_sha256"]
+        == hashlib.sha256(b"custom compression").hexdigest()
+    )
 
 
 def test_only_helper_phoenix_imports_phoenix() -> None:
