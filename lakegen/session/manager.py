@@ -55,6 +55,15 @@ def _int_env(name: str, default: int) -> int:
         return default
 
 
+def _non_default[T](value: T, default: T) -> T | None:
+    """Store ``None`` for a default, so a later default change still applies."""
+    return None if value == default else value
+
+
+def _first_present[T](*values: T | None) -> T | None:
+    return next((value for value in values if value is not None), None)
+
+
 class SessionManager:
     """Owns session persistence and a bounded in-process session cache."""
 
@@ -127,10 +136,12 @@ class SessionManager:
         ``catalog_name``; it must be supplied on the first turn. Child sessions
         inherit the parent's active catalog.
         """
+        defaults = self._default_agent_config()
         if config is None:
-            config = self._default_agent_config()
+            config = defaults
         if settings is not None:
             config = config.with_overrides(**asdict(settings))
+        self.env.require_provider(config.provider)
 
         with self._lock:
             if parent_id is not None and parent_id in self._deleting:
@@ -163,8 +174,20 @@ class SessionManager:
                     "id": session_id,
                     "owner_id": owner_id,
                     "catalog_name": catalog_name,
-                    "system_prompt": config.system_prompt,
-                    "compression_prompt": config.compression_prompt,
+                    "system_prompt": _non_default(
+                        config.system_prompt, defaults.system_prompt
+                    ),
+                    "compression_prompt": _non_default(
+                        config.compression_prompt, defaults.compression_prompt
+                    ),
+                    "compression_model": _non_default(
+                        config.compression_model, defaults.compression_model
+                    ),
+                    "model": _non_default(config.model, defaults.model),
+                    "provider": _non_default(config.provider, defaults.provider),
+                    "context_window": _non_default(
+                        config.context_window, defaults.context_window
+                    ),
                 }
             )
             self._cache.set(session_id, session)
@@ -325,21 +348,26 @@ class SessionManager:
                 "id > %s",
                 (summary_row["id"],),
             )
-            messages = [
-                Message(role=Role.USER, content=summary, is_summary=True),
-                *conversation_from_turn_rows(turn_rows).messages,
-            ]
+            messages = Conversation(
+                [
+                    Message(role=Role.USER, content=summary, is_summary=True),
+                    *conversation_from_turn_rows(turn_rows).messages,
+                ]
+            )
         else:
             turn_rows = self.env.agent_turn_repository.list(session_id, 0, None)
-            messages = conversation_from_turn_rows(turn_rows).messages
+            messages = conversation_from_turn_rows(turn_rows)
 
         state = SessionState(
             id=session_id,
-            config=self._restored_config(row, turn_rows[0] if turn_rows else None),
+            config=self._restored_config(
+                row,
+                turn_rows[0] if turn_rows else summary_row,
+            ),
             owner_id=str(row["owner_id"]),
             catalog_name=self._optional_catalog_name(row),
             created_at=self._created_at(row),
-            messages=Conversation(messages=messages),
+            messages=messages.without_anchors(),
         )
         return Session(state=state, env=self.env, manager=self)
 
@@ -358,14 +386,25 @@ class SessionManager:
         """Rebuild the config the session ran on.
 
         Prompts are fixed at creation and come from the session row. Inference
-        settings may have changed, so the newest turn is the truth.
+        settings may have changed, so the newest turn is the truth; the session
+        row holds the ones it was created with.
         """
         return self._default_agent_config().with_overrides(
             system_prompt=self._optional_string(row, "system_prompt"),
             compression_prompt=self._optional_string(row, "compression_prompt"),
-            model=self._optional_string(last_turn, "model"),
-            provider=self._optional_string(last_turn, "provider"),
-            context_window=self._optional_int(last_turn, "context_window"),
+            compression_model=self._optional_string(row, "compression_model"),
+            model=_first_present(
+                self._optional_string(last_turn, "model"),
+                self._optional_string(row, "model"),
+            ),
+            provider=_first_present(
+                self._optional_string(last_turn, "provider"),
+                self._optional_string(row, "provider"),
+            ),
+            context_window=_first_present(
+                self._optional_int(last_turn, "context_window"),
+                self._optional_int(row, "context_window"),
+            ),
         )
 
     @staticmethod

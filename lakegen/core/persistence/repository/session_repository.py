@@ -19,6 +19,10 @@ class SessionRepository(Repository):
             "catalog_name": payload.get("catalog_name"),
             "system_prompt": payload.get("system_prompt"),
             "compression_prompt": payload.get("compression_prompt"),
+            "compression_model": payload.get("compression_model"),
+            "model": payload.get("model"),
+            "provider": payload.get("provider"),
+            "context_window": payload.get("context_window"),
         }
 
         try:
@@ -33,7 +37,8 @@ class SessionRepository(Repository):
         row = self._database.fetch_one(
             """
             SELECT id, owner_id, name, catalog_name, created_at,
-                   system_prompt, compression_prompt
+                   system_prompt, compression_prompt, compression_model,
+                   model, provider, context_window
             FROM sessions
             WHERE id = %s
             """,

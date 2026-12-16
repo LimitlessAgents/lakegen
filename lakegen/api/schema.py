@@ -22,6 +22,17 @@ class APIModel(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
+# Prompt text is kept verbatim, but must contain a non-whitespace character.
+_Prompt = Annotated[
+    str,
+    StringConstraints(min_length=1, max_length=100_000, pattern=r"\S"),
+]
+_ModelName = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, min_length=1, max_length=200),
+]
+
+
 class ErrorBody(APIModel):
     """Client-facing error returned by REST and SSE boundaries."""
 
@@ -42,10 +53,10 @@ class CatalogResponse(APIModel):
 class CreateSessionRequest(APIModel):
     """Choices fixed for the whole session. Omitted fields keep the defaults."""
 
-    system_prompt: str | None = Field(None, min_length=1)
-    compression_prompt: str | None = Field(None, min_length=1)
-    model: str | None = Field(None, min_length=1)
-    provider: str | None = Field(None, min_length=1)
+    system_prompt: _Prompt | None = None
+    compression_prompt: _Prompt | None = None
+    model: _ModelName | None = None
+    provider: _ModelName | None = None
     context_window: int | None = Field(None, ge=1_000)
 
     def to_settings(self) -> SessionSettings:
@@ -90,8 +101,8 @@ class TurnRequest(APIModel):
 
     text: str = Field(min_length=1)
     catalog_name: str | None = None
-    model: str | None = Field(None, min_length=1)
-    provider: str | None = Field(None, min_length=1)
+    model: _ModelName | None = None
+    provider: _ModelName | None = None
     context_window: int | None = Field(None, ge=1_000)
 
 

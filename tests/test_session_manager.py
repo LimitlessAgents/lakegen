@@ -8,7 +8,13 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from lakegen.agent import AgentConfig, AgentLoopResult, Conversation, StopReason
+from lakegen.agent import (
+    AgentConfig,
+    AgentLoopFailure,
+    AgentLoopResult,
+    Conversation,
+    StopReason,
+)
 from lakegen.core.config import EnvConfig
 from lakegen.core.error.base import BaseError
 from lakegen.core.error.code import ErrorCode
@@ -56,7 +62,10 @@ def _env():
     )
 
 
-def test_create_get_list(registered_catalog):
+def test_create_get_list(registered_catalog, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.delenv("OPENAI_MODEL", raising=False)
+    monkeypatch.delenv("COMPRESSION_MODEL", raising=False)
+    monkeypatch.delenv("LAKEGEN_CONTEXT_WINDOW", raising=False)
     env = _env()
     mgr = SessionManager(env=env)
     a_id = mgr.create(_config(), owner_id=_OWNER, catalog_name=registered_catalog).id
@@ -80,11 +89,16 @@ def test_create_get_list(registered_catalog):
     ]
 
     assert env.session_repository.create.call_count == 2
+    # Defaults are stored as NULL so a later default change still applies.
     stored = {
         "owner_id": _OWNER,
         "catalog_name": registered_catalog,
         "system_prompt": "test",
-        "compression_prompt": _config().compression_prompt,
+        "compression_prompt": None,
+        "compression_model": None,
+        "model": "test-model",
+        "provider": None,
+        "context_window": None,
     }
     env.session_repository.create.assert_any_call({"id": a_id, **stored})
     env.session_repository.create.assert_any_call({"id": b_id, **stored})
@@ -215,6 +229,64 @@ def test_create_unknown_catalog_raises(registered_catalog):
     mgr = SessionManager(env=_env())
     with pytest.raises(BaseError, match="not registered"):
         mgr.create(_config(), owner_id=_OWNER, catalog_name="missing")
+
+
+def test_create_rejects_unknown_provider(registered_catalog):
+    env = _env()
+    mgr = SessionManager(env=env)
+
+    with pytest.raises(BaseError) as exc_info:
+        mgr.create(_config(provider="nope"), owner_id=_OWNER)
+
+    assert exc_info.value.code == ErrorCode.INVALID_ARGUMENT
+    env.session_repository.create.assert_not_called()
+
+
+def test_send_rejects_unknown_provider(registered_catalog):
+    mgr = SessionManager(env=_env())
+    session = open_session(
+        mgr,
+        _config(),
+        owner_id=_OWNER,
+        catalog_name=registered_catalog,
+    )
+
+    with pytest.raises(BaseError, match="doesn't exist") as exc_info:
+        session.send("hello", provider="nope")
+
+    assert exc_info.value.code == ErrorCode.INVALID_ARGUMENT
+    assert session.state.config.provider == "openai"
+
+
+def test_failed_turn_keeps_previous_config(registered_catalog, monkeypatch):
+    env = _env()
+    env.agent_turn_repository.create.return_value = 1
+    mgr = SessionManager(env=env)
+    session = open_session(
+        mgr,
+        _config(),
+        owner_id=_OWNER,
+        catalog_name=registered_catalog,
+    )
+    loop_result = AgentLoopResult(
+        final_message="",
+        turn_messages=Conversation(),
+        stop_reason=StopReason.INTERNAL_ERROR,
+    )
+
+    def fail_invoke(**kwargs):
+        raise AgentLoopFailure(loop_result, RuntimeError("boom"))
+
+    monkeypatch.setattr(session._loop, "invoke", fail_invoke)
+
+    with pytest.raises(RuntimeError, match="boom"):
+        session.send("hello", model="other-model", context_window=64_000)
+
+    assert session.state.config.model == "test-model"
+    assert session.state.config.context_window == 200_000
+    stored = env.agent_turn_repository.create.call_args.args[0]
+    assert stored["model"] == "test-model"
+    assert stored["context_window"] == 200_000
 
 
 def test_spawn_inherits_catalog(registered_catalog):
@@ -570,6 +642,73 @@ def test_hydrate_restores_prompts_and_the_last_turn_inference(registered_catalog
     assert config.context_window == 64_000
 
 
+def test_hydrate_falls_back_to_session_settings_when_turn_has_none(
+    registered_catalog,
+):
+    env = _env()
+    mgr = SessionManager(env=env, cache_size=8)
+    session_id = "00000000-0000-0000-0000-000000000005"
+    env.session_repository.get.return_value = {
+        "id": session_id,
+        "owner_id": _OWNER,
+        "catalog_name": registered_catalog,
+        "created_at": datetime.now(),
+        "system_prompt": None,
+        "compression_prompt": None,
+        "model": "chosen-model",
+        "provider": "openai",
+        "context_window": 128_000,
+    }
+    env.agent_turn_repository.latest_with_summary.return_value = None
+    env.agent_turn_repository.list.return_value = [
+        {
+            "id": "turn-1",
+            "created_at": datetime.now(),
+            "result": {
+                "final_message": "ok",
+                "stop_reason": "completed",
+                "turn_messages": {"messages": []},
+            },
+            "model": None,
+            "provider": None,
+            "context_window": None,
+        }
+    ]
+
+    config = mgr.get(session_id).state.config
+
+    assert config.model == "chosen-model"
+    assert config.provider == "openai"
+    assert config.context_window == 128_000
+
+
+def test_hydrate_uses_the_creation_settings_before_the_first_turn(
+    registered_catalog,
+):
+    env = _env()
+    mgr = SessionManager(env=env, cache_size=8)
+    session_id = "00000000-0000-0000-0000-000000000004"
+    env.session_repository.get.return_value = {
+        "id": session_id,
+        "owner_id": _OWNER,
+        "catalog_name": registered_catalog,
+        "created_at": datetime.now(),
+        "system_prompt": None,
+        "compression_prompt": None,
+        "model": "chosen-model",
+        "provider": "chosen-provider",
+        "context_window": 128_000,
+    }
+    env.agent_turn_repository.latest_with_summary.return_value = None
+    env.agent_turn_repository.list.return_value = []
+
+    config = mgr.get(session_id).state.config
+
+    assert config.model == "chosen-model"
+    assert config.provider == "chosen-provider"
+    assert config.context_window == 128_000
+
+
 def test_hydrate_falls_back_to_defaults_for_an_old_session(
     registered_catalog, monkeypatch: pytest.MonkeyPatch
 ):
@@ -637,6 +776,11 @@ def test_get_hydrates_persisted_session_with_compression(registered_catalog):
                             "tool_calls": None,
                             "tool_call_id": None,
                             "tool_name": None,
+                            "tokens": {
+                                "prompt_tokens": 10,
+                                "completion_tokens": 5,
+                                "total_tokens": 15,
+                            },
                         },
                     ]
                 },
@@ -660,6 +804,8 @@ def test_get_hydrates_persisted_session_with_compression(registered_catalog):
     assert messages[0].is_summary is True
     assert messages[1].content == "show table schema"
     assert messages[2].content == "schema is ..."
+    # Restored usage reports describe another request, so they are dropped.
+    assert messages[2].tokens is None
 
 
 def test_hydrate_keeps_only_the_summary_when_no_turn_follows(registered_catalog):
@@ -678,10 +824,18 @@ def test_hydrate_keeps_only_the_summary_when_no_turn_follows(registered_catalog)
         "summary": "Compressed summary of previous conversation",
         "summary_kind": "history",
         "created_at": created_at,
+        "model": "other-model",
+        "provider": "other-provider",
+        "context_window": 64_000,
     }
     env.agent_turn_repository.list_where.return_value = []
 
     session = mgr.get(session_id)
+
+    # The summary row is the newest turn, so it holds the settings to resume.
+    assert session.state.config.model == "other-model"
+    assert session.state.config.provider == "other-provider"
+    assert session.state.config.context_window == 64_000
 
     messages = session.state.messages.messages
     assert [message.content for message in messages] == [

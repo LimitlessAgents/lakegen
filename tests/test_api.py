@@ -255,6 +255,32 @@ def test_create_session_forwards_settings(
     assert settings.context_window == 64_000
 
 
+def test_create_session_rejects_blank_settings(
+    client: TestClient, agent_runner: MagicMock
+) -> None:
+    for body in (
+        {"system_prompt": "   "},
+        {"compression_prompt": "   "},
+        {"model": "   "},
+        {"provider": "   "},
+    ):
+        res = client.post("/v1/sessions", json=body)
+        assert res.status_code == 400
+    agent_runner.create_session.assert_not_called()
+
+
+def test_turn_rejects_blank_model_and_provider(
+    client: TestClient, agent_runner: MagicMock
+) -> None:
+    for body in (
+        {"text": "hi", "model": "   "},
+        {"text": "hi", "provider": "   "},
+    ):
+        res = client.post(f"/v1/sessions/{_SESSION_ID}/turns", json=body)
+        assert res.status_code == 400
+    agent_runner.run_turn.assert_not_called()
+
+
 def test_list_sessions_uses_fixed_page_and_offset(
     client: TestClient,
     agent_runner: MagicMock,
@@ -450,6 +476,12 @@ def test_local_run_adapter_create_and_turn() -> None:
                 final_message="yo",
                 stop_reason=StopReason.COMPLETED,
             ),
+            config=AgentConfig(
+                model="turned-model",
+                provider="turned-provider",
+                max_turns=1,
+                context_window=128_000,
+            ),
         )
 
     session.send.side_effect = _send
@@ -482,6 +514,10 @@ def test_local_run_adapter_create_and_turn() -> None:
         AgentEventType.TURN_DONE,
     ]
     assert events[0].data == {"id": _SESSION_ID, "name": "hi"}
+    # The completion reports the settings the turn ran on.
+    assert events[2].data["model"] == "turned-model"
+    assert events[2].data["provider"] == "turned-provider"
+    assert events[2].data["context_window"] == 128_000
     # The name is claimed before inference, from this turn's message.
     manager.set_name_if_empty.assert_called_once_with(_SESSION_ID, "hi")
 

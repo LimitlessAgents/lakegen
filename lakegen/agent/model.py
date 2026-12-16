@@ -35,6 +35,16 @@ class CompressionEvent:
 class Conversation:
     messages: list[Message] = field(default_factory=list)
 
+    def without_anchors(self) -> Conversation:
+        """Drop provider usage reports, which describe another request.
+
+        A restored history, or a different model, cannot trust them. The next
+        provider response sets a fresh anchor.
+        """
+        return Conversation(
+            [replace(message, tokens=None) for message in self.messages]
+        )
+
 
 @dataclass(frozen=True)
 class AgentLoopResult:
@@ -79,6 +89,7 @@ class AgentConfig:
         provider: str | None = None,
         system_prompt: str | None = None,
         compression_prompt: str | None = None,
+        compression_model: str | None = None,
         context_window: int | None = None,
     ) -> AgentConfig:
         """Layer explicit settings on top. ``None`` keeps the current value."""
@@ -93,6 +104,11 @@ class AgentConfig:
                 compression_prompt
                 if compression_prompt is not None
                 else self.compression_prompt
+            ),
+            compression_model=(
+                compression_model
+                if compression_model is not None
+                else self.compression_model
             ),
             context_window=(
                 context_window if context_window is not None else self.context_window

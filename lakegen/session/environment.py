@@ -4,6 +4,8 @@ from dataclasses import dataclass
 
 from lakegen.agent.policy import ContextPolicy
 from lakegen.core.catalog.service import CatalogService, catalog_service
+from lakegen.core.error.base import BaseError
+from lakegen.core.error.code import ErrorCode
 from lakegen.core.persistence import (
     PostgresPersistence,
 )
@@ -48,6 +50,14 @@ class Environment:
     context_policy: ContextPolicy
     session_repository: SessionRepository
     agent_turn_repository: AgentTurnRepository
+
+    def require_provider(self, name: str) -> None:
+        """Reject an unknown provider as a caller mistake, not a runtime failure."""
+        if self.inference_registry.get(name) is None:
+            raise BaseError(
+                ErrorCode.INVALID_ARGUMENT,
+                f"Inference provider {name!r} doesn't exist.",
+            )
 
     @classmethod
     def default(cls) -> Environment:

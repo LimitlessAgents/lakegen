@@ -121,7 +121,7 @@ class LocalRunAdapter:
             cancel_event=cancel_event,
         )
 
-        config = session.state.config
+        config = result.config
         turn = TurnResult(
             final_message=result.result.final_message,
             stop_reason=result.result.stop_reason,

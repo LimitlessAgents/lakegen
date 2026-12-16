@@ -6,7 +6,13 @@ export type StreamEvent =
   | { type: 'session_named'; data: { id: string; name: string } }
   | {
       type: 'turn_done';
-      data: { final_message: string; stop_reason: string };
+      data: {
+        final_message: string;
+        stop_reason: string;
+        model: string;
+        provider: string;
+        context_window: number;
+      };
     }
   | { type: 'error'; data: ErrorBody };
 

@@ -137,17 +137,13 @@ class Session:
                     provider=provider,
                     context_window=context_window,
                 )
+                self.env.require_provider(agent_config.provider)
                 if (agent_config.model, agent_config.provider) != (
                     previous.model,
                     previous.provider,
                 ):
                     # Usage anchors were reported by another model and tokenizer.
-                    self.state.messages = Conversation(
-                        [
-                            replace(message, tokens=None)
-                            for message in self.state.messages.messages
-                        ]
-                    )
+                    self.state.messages = self.state.messages.without_anchors()
                 self.state.config = agent_config
                 cancel = cancel_event if cancel_event is not None else threading.Event()
                 system_prompt = self._loop._build_prompt(
@@ -176,9 +172,12 @@ class Session:
                         context_policy=self._context_policy(agent_config),
                     )
                 except AgentLoopFailure as failure:
+                    # A failed turn must not change the session default or the
+                    # settings a later restore picks up.
+                    self.state.config = previous
                     self._persist_result(
                         failure.result,
-                        agent_config,
+                        previous,
                         system_prompt,
                         tools,
                         cancel,
@@ -194,7 +193,11 @@ class Session:
                     tools,
                     cancel,
                 )
-                return SessionTurnResult(id=turn_id, result=loop_result)
+                return SessionTurnResult(
+                    id=turn_id,
+                    result=loop_result,
+                    config=agent_config,
+                )
         finally:
             if self._manager is not None:
                 self._manager.unpin_session(self.id)
@@ -246,7 +249,7 @@ class Session:
     ) -> int:
         # Store the turn exactly as the model saw it. A compressed or trimmed
         # turn is therefore still a self-consistent prefix: its token anchors
-        # describe the messages restored next time.
+        # describe the messages it contains.
         return self.env.agent_turn_repository.create(
             {
                 "session_id": self.id,

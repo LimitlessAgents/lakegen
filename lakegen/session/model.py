@@ -46,8 +46,11 @@ class NewSession:
 
 @dataclass(frozen=True)
 class SessionTurnResult:
+    """A finished turn, with the config it actually ran on."""
+
     id: int
     result: AgentLoopResult
+    config: AgentConfig
 
 
 @dataclass(frozen=True)
