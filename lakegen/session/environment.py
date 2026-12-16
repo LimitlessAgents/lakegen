@@ -53,6 +53,8 @@ class Environment:
 
     def require_provider(self, name: str) -> None:
         """Reject an unknown provider as a caller mistake, not a runtime failure."""
+        # TODO: validate the model name for this provider too, so a bad config
+        # is rejected before the session changes.
         if self.inference_registry.get(name) is None:
             raise BaseError(
                 ErrorCode.INVALID_ARGUMENT,

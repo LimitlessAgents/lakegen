@@ -19,6 +19,7 @@ from lakegen.core.config import EnvConfig
 from lakegen.core.error.base import BaseError
 from lakegen.core.error.code import ErrorCode
 from lakegen.core.persistence import PostgresPersistence
+from lakegen.inference import Message, Role, TokenUsage
 from lakegen.prompt import COMPRESSION_PROMPT, SYSTEM_PROMPT
 from lakegen.session import Environment, SessionManager, derive_session_name
 from tests.conftest import open_session
@@ -258,7 +259,7 @@ def test_send_rejects_unknown_provider(registered_catalog):
     assert session.state.config.provider == "openai"
 
 
-def test_failed_turn_keeps_previous_config(registered_catalog, monkeypatch):
+def test_failed_turn_keeps_requested_config(registered_catalog, monkeypatch):
     env = _env()
     env.agent_turn_repository.create.return_value = 1
     mgr = SessionManager(env=env)
@@ -270,7 +271,19 @@ def test_failed_turn_keeps_previous_config(registered_catalog, monkeypatch):
     )
     loop_result = AgentLoopResult(
         final_message="",
-        turn_messages=Conversation(),
+        turn_messages=Conversation(
+            messages=[
+                Message(
+                    role=Role.ASSISTANT,
+                    content="partial",
+                    tokens=TokenUsage(
+                        prompt_tokens=10,
+                        completion_tokens=5,
+                        total_tokens=15,
+                    ),
+                )
+            ]
+        ),
         stop_reason=StopReason.INTERNAL_ERROR,
     )
 
@@ -282,11 +295,12 @@ def test_failed_turn_keeps_previous_config(registered_catalog, monkeypatch):
     with pytest.raises(RuntimeError, match="boom"):
         session.send("hello", model="other-model", context_window=64_000)
 
-    assert session.state.config.model == "test-model"
-    assert session.state.config.context_window == 200_000
+    assert session.state.config.model == "other-model"
+    assert session.state.config.context_window == 64_000
     stored = env.agent_turn_repository.create.call_args.args[0]
-    assert stored["model"] == "test-model"
-    assert stored["context_window"] == 200_000
+    assert stored["model"] == "other-model"
+    assert stored["context_window"] == 64_000
+    assert session.state.messages.messages[0].tokens is not None
 
 
 def test_spawn_inherits_catalog(registered_catalog):

@@ -138,10 +138,11 @@ class Session:
                     context_window=context_window,
                 )
                 self.env.require_provider(agent_config.provider)
-                if (agent_config.model, agent_config.provider) != (
+                switched = (agent_config.model, agent_config.provider) != (
                     previous.model,
                     previous.provider,
-                ):
+                )
+                if switched:
                     # Usage anchors were reported by another model and tokenizer.
                     self.state.messages = self.state.messages.without_anchors()
                 self.state.config = agent_config
@@ -172,12 +173,9 @@ class Session:
                         context_policy=self._context_policy(agent_config),
                     )
                 except AgentLoopFailure as failure:
-                    # A failed turn must not change the session default or the
-                    # settings a later restore picks up.
-                    self.state.config = previous
                     self._persist_result(
                         failure.result,
-                        previous,
+                        agent_config,
                         system_prompt,
                         tools,
                         cancel,
