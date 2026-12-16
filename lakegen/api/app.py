@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
 from dotenv import load_dotenv
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -11,8 +14,17 @@ from lakegen.api.openapi import install_openapi
 from lakegen.api.routes import catalogs, chat, health, sessions
 from lakegen.api.run.runner import AgentRunner
 from lakegen.core.catalog.service import CatalogService
+from lakegen.helper import phoenix as tracing
 
 _app: FastAPI | None = None
+
+
+@asynccontextmanager
+async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
+    yield
+    # Spans are exported in batches; anything still buffered is lost when the
+    # process exits without a flush.
+    tracing.flush()
 
 
 def create_app(
@@ -37,7 +49,7 @@ def create_app(
         max_in_flight_turns=max_in_flight_turns,
     )
 
-    app = FastAPI(title="LakeGen", version="0.1.0")
+    app = FastAPI(title="LakeGen", version="0.1.0", lifespan=_lifespan)
     app.state.lakegen = state
 
     app.add_middleware(

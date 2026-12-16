@@ -20,6 +20,12 @@ dependencies = [
     "psycopg>=3.3.4",
 ]
 
+[project.optional-dependencies]
+tracing = [
+    "arize-phoenix-client>=3.8.0",
+    "arize-phoenix-otel>=0.17.3",
+]
+
 [tool.hatch.build.targets.wheel]
 packages = ["lakegen"]
 
@@ -32,6 +38,10 @@ dev = [
     "pytest>=9.1.1",
     "pytest-mock>=3.15.1",
     "ruff>=0.13.3",
+    # The tracing tests exercise the real client and exporter.
+    "arize-phoenix-client>=3.8.0",
+    "arize-phoenix-otel>=0.17.3",
+    "arize-phoenix>=22.2.0",
 ]
 
 [tool.ruff.lint.flake8-bugbear]

@@ -81,6 +81,8 @@ class AgentConfig:
     context_window: int = 200_000
     # Endpoint for OpenAI-compatible providers; ``None`` keeps the SDK default.
     base_url: str | None = None
+    # Phoenix prompt registry name for the system prompt; ``None`` skips sync.
+    prompt_name: str | None = None
 
     def with_overrides(
         self,

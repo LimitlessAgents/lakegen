@@ -6,7 +6,8 @@ from dataclasses import asdict, dataclass, replace
 from typing import Literal
 
 from lakegen.agent.model import CompressionEvent, CompressionScope, Conversation
-from lakegen.inference import ChatRequest, Message, Role, Router
+from lakegen.helper import phoenix as tracing
+from lakegen.inference import ChatRequest, Message, Role, Router, TokenUsage
 from lakegen.tool.model import ToolDefinition
 
 _COMPRESS_INSTRUCTION = "Now write the compressed summary of the conversation above."
@@ -242,21 +243,47 @@ class ContextEngine:
             tools=[],
             base_url=base_url,
         )
+        prompt = tracing.resolve_prompt(
+            "lakegen-compression",
+            compression_prompt,
+            model=model,
+            provider=provider,
+        )
 
-        text_parts: list[str] = []
-        for chunk in router.stream(provider, request, cancel_event=cancel_event):
+        with tracing.span(
+            "llm.compress",
+            kind=tracing.SpanKind.LLM,
+            model=model,
+            provider=provider,
+            stream=True,
+        ) as traced:
+            traced.set_prompt(prompt)
+            if traced.active:
+                traced.set_input(
+                    {
+                        "system": compression_prompt,
+                        "messages": [asdict(message) for message in request.messages],
+                    }
+                )
+            text_parts: list[str] = []
+            tokens: TokenUsage | None = None
+            for chunk in router.stream(provider, request, cancel_event=cancel_event):
+                if cancel_event.is_set():
+                    return None
+                if chunk.text:
+                    text_parts.append(chunk.text)
+                if chunk.done and chunk.tokens is not None:
+                    tokens = chunk.tokens
             if cancel_event.is_set():
                 return None
-            if chunk.text:
-                text_parts.append(chunk.text)
-        if cancel_event.is_set():
-            return None
 
-        content = "".join(text_parts).strip()
-        if not content:
-            return None
+            content = "".join(text_parts).strip()
+            traced.set_output({"content": content or None})
+            traced.set_token_usage(tokens)
+            if not content:
+                return None
 
-        return Message(role=Role.USER, content=content, is_summary=True)
+            return Message(role=Role.USER, content=content, is_summary=True)
 
     def _largest_trimmable(self, messages: list[Message]) -> int | None:
         candidates = [

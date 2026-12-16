@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import threading
 from collections.abc import Callable, Iterator
+from dataclasses import asdict
 from typing import TYPE_CHECKING
 
 from lakegen.agent.model import (
@@ -15,6 +16,7 @@ from lakegen.agent.model import (
     StopReason,
 )
 from lakegen.agent.policy import ContextPolicy, TurnCompressionState
+from lakegen.helper import phoenix as tracing
 from lakegen.inference import (
     ChatRequest,
     Message,
@@ -212,6 +214,20 @@ class AgentLoop:
 
         append_message(Message(role=Role.USER, content=user_text))
 
+        # Only the prompt as written is versioned. The per-turn prompt built
+        # from it adds the active catalog, so it changes with the session and
+        # is recorded as the request input instead.
+        prompt = (
+            tracing.resolve_prompt(
+                agent_config.prompt_name,
+                agent_config.system_prompt,
+                model=agent_config.model,
+                provider=agent_config.provider,
+            )
+            if agent_config.prompt_name
+            else None
+        )
+
         try:
             while turns < agent_config.max_turns:
                 if cancel_event.is_set():
@@ -252,6 +268,7 @@ class AgentLoop:
                     stream=stream,
                     on_chunk=capture_chunk,
                     cancel_event=cancel_event,
+                    prompt=prompt,
                 )
 
                 response_text = chat_response.content or ""
@@ -332,15 +349,41 @@ class AgentLoop:
         stream: bool,
         on_chunk: Callable[[StreamChunk], None] | None,
         cancel_event: threading.Event,
+        prompt: tracing.PromptRef | None = None,
     ) -> Message:
-        if not stream:
-            return self._router.complete(provider, request)
+        with tracing.span(
+            "llm.complete",
+            kind=tracing.SpanKind.LLM,
+            model=request.model,
+            provider=provider,
+            stream=stream,
+        ) as traced:
+            if prompt is not None:
+                traced.set_prompt(prompt)
+            if traced.active:
+                traced.set_input(
+                    {
+                        "system": request.system_prompt,
+                        "messages": [asdict(message) for message in request.messages],
+                    }
+                )
+            if not stream:
+                response = self._router.complete(provider, request)
+            else:
+                response = self._consume_stream(
+                    self._router.stream(provider, request, cancel_event=cancel_event),
+                    on_chunk=on_chunk,
+                    cancel_event=cancel_event,
+                )
 
-        return self._consume_stream(
-            self._router.stream(provider, request, cancel_event=cancel_event),
-            on_chunk=on_chunk,
-            cancel_event=cancel_event,
-        )
+            traced.set_output(
+                {
+                    "content": response.content,
+                    "tool_calls": response.tool_calls,
+                }
+            )
+            traced.set_token_usage(response.tokens)
+            return response
 
     def _consume_stream(
         self,

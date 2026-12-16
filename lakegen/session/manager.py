@@ -98,6 +98,7 @@ class SessionManager:
             compression_model=self.config.compression_model,
             context_window=self.env.context_policy.window,
             base_url=self.config.base_url,
+            prompt_name="lakegen-system",
         )
 
     def pin_session(self, session_id: str, session: Session | None = None) -> None:
