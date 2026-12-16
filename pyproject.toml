@@ -33,15 +33,20 @@ packages = ["lakegen"]
 testpaths = ["tests"]
 
 [dependency-groups]
+# The Phoenix UI/server is not needed to run or test tracing; opt in with
+# ``uv sync --group phoenix`` only when you want to view traces locally.
+phoenix = [
+    "arize-phoenix>=22.2.0",
+]
 dev = [
     "httpx2>=2.13.1",
     "pytest>=9.1.1",
     "pytest-mock>=3.15.1",
     "ruff>=0.13.3",
-    # The tracing tests exercise the real client and exporter.
+    # The tracing tests import the real client and OTEL registration and
+    # monkeypatch them; no Phoenix server is involved.
     "arize-phoenix-client>=3.8.0",
     "arize-phoenix-otel>=0.17.3",
-    "arize-phoenix>=22.2.0",
 ]
 
 [tool.ruff.lint.flake8-bugbear]
