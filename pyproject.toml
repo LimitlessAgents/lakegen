@@ -20,12 +20,6 @@ dependencies = [
     "psycopg>=3.3.4",
 ]
 
-[project.optional-dependencies]
-tracing = [
-    "arize-phoenix-client>=3.8.0",
-    "arize-phoenix-otel>=0.17.3",
-]
-
 [tool.hatch.build.targets.wheel]
 packages = ["lakegen"]
 

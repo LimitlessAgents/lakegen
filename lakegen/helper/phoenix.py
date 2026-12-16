@@ -12,8 +12,9 @@ code can always call it unconditionally::
         traced.set_output(response.content)
 
 Enabling it requires ``PHOENIX_COLLECTOR_ENDPOINT`` (e.g.
-``http://localhost:6006``) and the ``tracing`` extra (``uv sync --extra
-tracing``, or ``INSTALL_TRACING=1`` for the Docker image).
+``http://localhost:6006``) and the ``arize-phoenix-client`` and
+``arize-phoenix-otel`` packages (installed by ``uv sync`` via the ``dev``
+group).
 ``LAKEGEN_TRACING=0`` forces tracing off; otherwise the endpoint enables it.
 ``PHOENIX_PROJECT_NAME`` overrides the project name (default ``lakegen``).
 
