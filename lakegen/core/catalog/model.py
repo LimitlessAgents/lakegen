@@ -63,6 +63,12 @@ class BaseCatalogSpec(BaseModel):
             exclude_unset=True,
             exclude={"lakehouse", "name", "catalog_type"},
         )
+        # PyIceberg's config is a string map and parses booleans with
+        # ``strtobool``; a raw Python bool fails on ``value.lower()``.
+        props = {
+            key: str(value).lower() if isinstance(value, bool) else value
+            for key, value in props.items()
+        }
         props["type"] = self.catalog_type
         return self.name, props
 
