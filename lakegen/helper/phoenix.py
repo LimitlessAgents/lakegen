@@ -179,6 +179,7 @@ _prompt_lock = threading.Lock()
 _client: Any = None
 _prompt_versions: dict[tuple[str, str], str] = {}
 _prompt_retry_at: dict[tuple[str, str], float] = {}
+_prompt_key_locks: dict[tuple[str, str], threading.Lock] = {}
 
 # Phoenix validates ``model_provider`` against its own enum; an unknown value
 # silently disables versioning, so map only what we can name.
@@ -272,6 +273,11 @@ def _sync_prompt_version(
     return created.id if isinstance(created.id, str) else None
 
 
+def _key_lock(key: tuple[str, str]) -> threading.Lock:
+    with _prompt_lock:
+        return _prompt_key_locks.setdefault(key, threading.Lock())
+
+
 def sync_prompt(
     name: str,
     template: str,
@@ -288,23 +294,31 @@ def sync_prompt(
     """
     if not enabled() or not template:
         return None
-
     key = (name, hashlib.sha256(template.encode("utf-8")).hexdigest())
-    with _prompt_lock:
+
+    with _prompt_lock:  # cheap check
         if key in _prompt_versions:
             return _prompt_versions[key]
         if _prompt_retry_at.get(key, 0.0) > monotonic():
             return None
-        version = _sync_prompt_version(
+
+    with _key_lock(key):  # only same-prompt callers wait
+        with _prompt_lock:  # re-check: leader may have finished
+            if key in _prompt_versions:
+                return _prompt_versions[key]
+            if _prompt_retry_at.get(key, 0.0) > monotonic():
+                return None
+        version = _sync_prompt_version(  # network, no shared lock held
             key,
             template=template,
             model=model,
             provider=provider,
         )
-        if version is None:
-            _prompt_retry_at[key] = monotonic() + _PROMPT_RETRY_SECONDS
-        else:
-            _prompt_versions[key] = version
+        with _prompt_lock:
+            if version is None:
+                _prompt_retry_at[key] = monotonic() + _PROMPT_RETRY_SECONDS
+            else:
+                _prompt_versions[key] = version
         return version
 
 
@@ -360,7 +374,7 @@ def _register() -> Any | None:
         return register(
             project_name=os.getenv("PHOENIX_PROJECT_NAME") or "lakegen",
             # batching keeps export off the agent's critical path
-            batch=False,
+            batch=True,
             verbose=False,
             auto_instrument=False,
             set_global_tracer_provider=False,
