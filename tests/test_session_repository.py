@@ -100,6 +100,7 @@ def test_create_inserts_session() -> None:
             "system_prompt": None,
             "compression_prompt": None,
             "compression_model": None,
+            "prompt_name": None,
             "model": None,
             "provider": None,
             "context_window": None,
@@ -120,6 +121,7 @@ def test_get_returns_session() -> None:
     assert SessionRepository(database).get("session-1") == row
     statement, parameters = database.fetch_one.call_args.args
     assert "owner_id" in statement
+    assert "prompt_name" in statement
     assert parameters == ("session-1",)
 
 

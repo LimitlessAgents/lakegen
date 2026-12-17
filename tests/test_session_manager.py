@@ -97,6 +97,9 @@ def test_create_get_list(registered_catalog, monkeypatch: pytest.MonkeyPatch):
         "system_prompt": "test",
         "compression_prompt": None,
         "compression_model": None,
+        # An explicit ``None`` prompt name is stored as "" because NULL means
+        # "use the current default".
+        "prompt_name": "",
         "model": "test-model",
         "provider": None,
         "context_window": None,
@@ -616,6 +619,64 @@ def test_get_hydrates_persisted_session(registered_catalog):
     assert session.state.catalog_name == registered_catalog
     assert [message.content for message in session.state.messages.messages] == ["hello"]
     env.agent_turn_repository.list.assert_called_once_with(session_id, 0, None)
+
+
+def test_create_stores_prompt_name_including_an_explicit_none(registered_catalog):
+    env = _env()
+    mgr = SessionManager(env=env)
+
+    mgr.create(
+        _config(prompt_name="custom-registry"),
+        owner_id=_OWNER,
+        catalog_name=registered_catalog,
+    )
+    assert (
+        env.session_repository.create.call_args.args[0]["prompt_name"]
+        == "custom-registry"
+    )
+
+    mgr.create(
+        _config(prompt_name=None),
+        owner_id=_OWNER,
+        catalog_name=registered_catalog,
+    )
+    assert env.session_repository.create.call_args.args[0]["prompt_name"] == ""
+
+    mgr.create(
+        _config(prompt_name="lakegen-system"),
+        owner_id=_OWNER,
+        catalog_name=registered_catalog,
+    )
+    assert env.session_repository.create.call_args.args[0]["prompt_name"] is None
+
+
+@pytest.mark.parametrize(
+    ("stored", "expected"),
+    [
+        ("custom-registry", "custom-registry"),
+        ("", None),
+        (None, "lakegen-system"),
+    ],
+)
+def test_hydrate_restores_prompt_name(
+    registered_catalog,
+    stored: str | None,
+    expected: str | None,
+):
+    env = _env()
+    mgr = SessionManager(env=env, cache_size=8)
+    session_id = "00000000-0000-0000-0000-000000000006"
+    env.session_repository.get.return_value = {
+        "id": session_id,
+        "owner_id": _OWNER,
+        "catalog_name": registered_catalog,
+        "created_at": datetime.now(),
+        "prompt_name": stored,
+    }
+    env.agent_turn_repository.latest_with_summary.return_value = None
+    env.agent_turn_repository.list.return_value = []
+
+    assert mgr.get(session_id).state.config.prompt_name == expected
 
 
 def test_hydrate_restores_prompts_and_the_last_turn_inference(registered_catalog):

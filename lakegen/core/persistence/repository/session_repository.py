@@ -20,6 +20,7 @@ class SessionRepository(Repository):
             "system_prompt": payload.get("system_prompt"),
             "compression_prompt": payload.get("compression_prompt"),
             "compression_model": payload.get("compression_model"),
+            "prompt_name": payload.get("prompt_name"),
             "model": payload.get("model"),
             "provider": payload.get("provider"),
             "context_window": payload.get("context_window"),
@@ -38,7 +39,7 @@ class SessionRepository(Repository):
             """
             SELECT id, owner_id, name, catalog_name, created_at,
                    system_prompt, compression_prompt, compression_model,
-                   model, provider, context_window
+                   prompt_name, model, provider, context_window
             FROM sessions
             WHERE id = %s
             """,
