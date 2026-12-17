@@ -380,7 +380,11 @@ class AgentLoop:
             traced.set_output(
                 {
                     "content": response.content,
-                    "tool_calls": response.tool_calls,
+                    "tool_calls": (
+                        [asdict(call) for call in response.tool_calls]
+                        if response.tool_calls is not None
+                        else None
+                    ),
                 }
             )
             traced.set_token_usage(response.tokens)
