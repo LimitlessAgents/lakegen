@@ -1,6 +1,8 @@
 """Phoenix tracing wiring: one session, one turn, its LLM and tool spans."""
 
 import hashlib
+import io
+import json
 import threading
 from collections.abc import Iterator
 from dataclasses import replace
@@ -157,23 +159,24 @@ def _reset_prompts() -> None:
 
 class _FakePromptsAPI:
     def __init__(self) -> None:
-        self.latest: dict[str, Any] = {}
+        self.versions: dict[str, list[dict[str, Any]]] = {}
         self.created: list[dict[str, Any]] = []
-        self.get_calls = 0
+        self.list_calls = 0
 
-    def get(self, *, prompt_identifier: str) -> Any:
-        self.get_calls += 1
-        if prompt_identifier not in self.latest:
-            raise ValueError(f"Prompt not found: {prompt_identifier}")
-        return self.latest[prompt_identifier]
+    def list_versions(self, name: str) -> list[dict[str, Any]]:
+        self.list_calls += 1
+        return [dict(version) for version in self.versions.get(name, [])]
 
     def create(self, *, name: str, version: Any, **kwargs: Any) -> Any:
         version_id = f"pv-{len(self.created) + 1}"
+        self.versions.setdefault(name, []).insert(
+            0,
+            {"id": version_id, "metadata": dict(version.metadata)},
+        )
+        self.created.append({"name": name, "version": version, "id": version_id})
         record = MagicMock()
         record.id = version_id
         record.metadata = dict(version.metadata)
-        self.latest[name] = record
-        self.created.append({"name": name, "version": version, "id": version_id})
         return record
 
 
@@ -186,6 +189,7 @@ def fake_phoenix_prompts(monkeypatch: pytest.MonkeyPatch) -> _FakePromptsAPI:
     fake_client = MagicMock()
     fake_client.prompts = api
     monkeypatch.setattr(phoenix.client, "Client", lambda **kwargs: fake_client)
+    monkeypatch.setattr(tracing, "_list_prompt_versions", api.list_versions)
     monkeypatch.setattr(tracing, "_client", None)
     _reset_prompts()
     return api
@@ -293,7 +297,7 @@ def test_sync_prompt_creates_reuses_and_versions(
         )
         == "pv-1"
     )
-    assert fake_phoenix_prompts.get_calls == 1
+    assert fake_phoenix_prompts.list_calls == 1
 
     # Clearing local cache still reuses the matching version stored in Phoenix.
     tracing._prompt_versions.clear()
@@ -307,6 +311,7 @@ def test_sync_prompt_creates_reuses_and_versions(
         == "pv-1"
     )
     assert len(fake_phoenix_prompts.created) == 1
+    assert fake_phoenix_prompts.list_calls == 2
 
     # Updating the prompt text mints a new version in Phoenix.
     v2 = tracing.sync_prompt(
@@ -319,14 +324,72 @@ def test_sync_prompt_creates_reuses_and_versions(
     assert len(fake_phoenix_prompts.created) == 2
 
 
+def test_sync_prompt_reuses_an_older_version(
+    exporter, fake_phoenix_prompts: _FakePromptsAPI
+) -> None:
+    v1 = tracing.sync_prompt(
+        "lakegen-system",
+        "prompt v1",
+        model="gpt-4o-mini",
+        provider="openai",
+    )
+    v2 = tracing.sync_prompt(
+        "lakegen-system",
+        "prompt v2",
+        model="gpt-4o-mini",
+        provider="openai",
+    )
+    assert (v1, v2) == ("pv-1", "pv-2")
+    tracing._prompt_versions.clear()
+
+    assert (
+        tracing.sync_prompt(
+            "lakegen-system",
+            "prompt v1",
+            model="gpt-4o-mini",
+            provider="openai",
+        )
+        == "pv-1"
+    )
+    assert len(fake_phoenix_prompts.created) == 2
+    # The newest version in Phoenix is unchanged.
+    assert fake_phoenix_prompts.versions["lakegen-system"][0]["id"] == "pv-2"
+
+
+def test_list_prompt_versions_follows_pagination(monkeypatch) -> None:
+    monkeypatch.setenv("PHOENIX_COLLECTOR_ENDPOINT", "http://phoenix.test/")
+    pages = [
+        {"data": [{"id": "pv-2"}], "next_cursor": "page+2"},
+        {"data": [{"id": "pv-1"}], "next_cursor": None},
+    ]
+    urls: list[str] = []
+
+    def fake_urlopen(url: str, *, timeout: float) -> io.BytesIO:
+        urls.append(url)
+        return io.BytesIO(json.dumps(pages[len(urls) - 1]).encode())
+
+    monkeypatch.setattr(tracing, "urlopen", fake_urlopen)
+
+    versions = tracing._list_prompt_versions("lakegen system/v1")
+
+    assert [version["id"] for version in versions] == ["pv-2", "pv-1"]
+    assert urls == [
+        "http://phoenix.test/v1/prompts/lakegen%20system%2Fv1/versions?limit=100",
+        (
+            "http://phoenix.test/v1/prompts/lakegen%20system%2Fv1/versions?"
+            "limit=100&cursor=page%2B2"
+        ),
+    ]
+
+
 def test_sync_prompt_degrades_when_disabled_or_unreachable(
     exporter, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    import phoenix.client
-
-    broken_client = MagicMock()
-    broken_client.prompts.get.side_effect = RuntimeError("phoenix unreachable")
-    monkeypatch.setattr(phoenix.client, "Client", lambda **kwargs: broken_client)
+    monkeypatch.setattr(
+        tracing,
+        "_list_prompt_versions",
+        MagicMock(side_effect=RuntimeError("phoenix unreachable")),
+    )
 
     assert (
         tracing.sync_prompt(
@@ -351,11 +414,8 @@ def test_sync_prompt_degrades_when_disabled_or_unreachable(
 def test_sync_prompt_backs_off_after_failure(
     exporter, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    import phoenix.client
-
-    broken_client = MagicMock()
-    broken_client.prompts.get.side_effect = RuntimeError("phoenix unreachable")
-    monkeypatch.setattr(phoenix.client, "Client", lambda **kwargs: broken_client)
+    list_versions = MagicMock(side_effect=RuntimeError("phoenix unreachable"))
+    monkeypatch.setattr(tracing, "_list_prompt_versions", list_versions)
     monkeypatch.setattr(tracing, "_client", None)
 
     for _ in range(3):
@@ -369,7 +429,7 @@ def test_sync_prompt_backs_off_after_failure(
         )
 
     # One failed attempt is remembered instead of retried on every turn.
-    assert broken_client.prompts.get.call_count == 1
+    assert list_versions.call_count == 1
 
 
 def test_default_session_tags_llm_spans_with_system_prompt_version(
