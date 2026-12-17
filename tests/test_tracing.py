@@ -7,6 +7,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Any
 from unittest.mock import MagicMock
+from urllib.parse import unquote
 
 import pytest
 from pydantic import BaseModel
@@ -155,25 +156,56 @@ def _reset_prompts() -> None:
     tracing._prompt_retry_at.clear()
 
 
+class _FakeResponse:
+    def __init__(self, status_code: int, payload: Any = None) -> None:
+        self.status_code = status_code
+        self._payload = payload
+
+    def raise_for_status(self) -> None:
+        if self.status_code >= 400:
+            raise RuntimeError(f"HTTP {self.status_code}")
+
+    def json(self) -> Any:
+        return self._payload
+
+
+class _FakeHTTPClient:
+    def __init__(self, api: "_FakePromptsAPI") -> None:
+        self.api = api
+        self.lookups = 0
+        self.statuses: list[int] = []
+
+    def get(
+        self, path: str, *, params: dict[str, object] | None = None
+    ) -> _FakeResponse:
+        self.lookups += 1
+        name = unquote(path.split("/")[-2])
+        if name not in self.api.versions:
+            self.statuses.append(404)
+            return _FakeResponse(404)
+        self.statuses.append(200)
+        return _FakeResponse(
+            200,
+            {"data": self.api.versions[name], "next_cursor": None},
+        )
+
+
 class _FakePromptsAPI:
     def __init__(self) -> None:
-        self.latest: dict[str, Any] = {}
+        self.versions: dict[str, list[dict[str, Any]]] = {}
         self.created: list[dict[str, Any]] = []
-        self.get_calls = 0
-
-    def get(self, *, prompt_identifier: str) -> Any:
-        self.get_calls += 1
-        if prompt_identifier not in self.latest:
-            raise ValueError(f"Prompt not found: {prompt_identifier}")
-        return self.latest[prompt_identifier]
+        self.http = _FakeHTTPClient(self)
 
     def create(self, *, name: str, version: Any, **kwargs: Any) -> Any:
         version_id = f"pv-{len(self.created) + 1}"
+        self.versions.setdefault(name, []).insert(
+            0,
+            {"id": version_id, "metadata": dict(version.metadata)},
+        )
+        self.created.append({"name": name, "version": version, "id": version_id})
         record = MagicMock()
         record.id = version_id
         record.metadata = dict(version.metadata)
-        self.latest[name] = record
-        self.created.append({"name": name, "version": version, "id": version_id})
         return record
 
 
@@ -185,6 +217,7 @@ def fake_phoenix_prompts(monkeypatch: pytest.MonkeyPatch) -> _FakePromptsAPI:
     api = _FakePromptsAPI()
     fake_client = MagicMock()
     fake_client.prompts = api
+    fake_client._client = api.http
     monkeypatch.setattr(phoenix.client, "Client", lambda **kwargs: fake_client)
     monkeypatch.setattr(tracing, "_client", None)
     _reset_prompts()
@@ -293,7 +326,7 @@ def test_sync_prompt_creates_reuses_and_versions(
         )
         == "pv-1"
     )
-    assert fake_phoenix_prompts.get_calls == 1
+    assert fake_phoenix_prompts.http.lookups == 1
 
     # Clearing local cache still reuses the matching version stored in Phoenix.
     tracing._prompt_versions.clear()
@@ -307,6 +340,7 @@ def test_sync_prompt_creates_reuses_and_versions(
         == "pv-1"
     )
     assert len(fake_phoenix_prompts.created) == 1
+    assert fake_phoenix_prompts.http.lookups == 2
 
     # Updating the prompt text mints a new version in Phoenix.
     v2 = tracing.sync_prompt(
@@ -319,14 +353,97 @@ def test_sync_prompt_creates_reuses_and_versions(
     assert len(fake_phoenix_prompts.created) == 2
 
 
+def test_sync_prompt_creates_when_lookup_returns_404(
+    exporter, fake_phoenix_prompts: _FakePromptsAPI
+) -> None:
+    version_id = tracing.sync_prompt(
+        "new-prompt",
+        "fresh prompt",
+        model="gpt-4o-mini",
+        provider="openai",
+    )
+
+    assert version_id == "pv-1"
+    assert fake_phoenix_prompts.http.statuses == [404]
+    assert [created["id"] for created in fake_phoenix_prompts.created] == ["pv-1"]
+
+
+def test_sync_prompt_reuses_an_older_version(
+    exporter, fake_phoenix_prompts: _FakePromptsAPI
+) -> None:
+    v1 = tracing.sync_prompt(
+        "lakegen-system",
+        "prompt v1",
+        model="gpt-4o-mini",
+        provider="openai",
+    )
+    v2 = tracing.sync_prompt(
+        "lakegen-system",
+        "prompt v2",
+        model="gpt-4o-mini",
+        provider="openai",
+    )
+    assert (v1, v2) == ("pv-1", "pv-2")
+    tracing._prompt_versions.clear()
+
+    assert (
+        tracing.sync_prompt(
+            "lakegen-system",
+            "prompt v1",
+            model="gpt-4o-mini",
+            provider="openai",
+        )
+        == "pv-1"
+    )
+    assert len(fake_phoenix_prompts.created) == 2
+    # The newest version in Phoenix is unchanged.
+    assert fake_phoenix_prompts.versions["lakegen-system"][0]["id"] == "pv-2"
+
+
+def test_list_prompt_versions_uses_client_auth_and_paginates() -> None:
+    httpx = pytest.importorskip("httpx")
+    pytest.importorskip("phoenix.client")
+    from phoenix.client import Client
+
+    pages = [
+        {"data": [{"id": "pv-2"}], "next_cursor": "page+2"},
+        {"data": [{"id": "pv-1"}], "next_cursor": None},
+    ]
+    requests: list[Any] = []
+
+    def handler(request: Any) -> Any:
+        requests.append(request)
+        return httpx.Response(200, json=pages[len(requests) - 1])
+
+    with httpx.Client(
+        base_url="http://phoenix.test/",
+        headers={"Authorization": "Bearer token"},
+        transport=httpx.MockTransport(handler),
+    ) as http_client:
+        client = Client(http_client=http_client)
+        versions = tracing._list_prompt_versions(client, "lakegen system/v1")
+
+    assert [version["id"] for version in versions] == ["pv-2", "pv-1"]
+    assert [str(request.url) for request in requests] == [
+        "http://phoenix.test/v1/prompts/lakegen%20system%2Fv1/versions?limit=100",
+        (
+            "http://phoenix.test/v1/prompts/lakegen%20system%2Fv1/versions?"
+            "limit=100&cursor=page%2B2"
+        ),
+    ]
+    assert all(
+        request.headers["authorization"] == "Bearer token" for request in requests
+    )
+
+
 def test_sync_prompt_degrades_when_disabled_or_unreachable(
     exporter, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    import phoenix.client
-
-    broken_client = MagicMock()
-    broken_client.prompts.get.side_effect = RuntimeError("phoenix unreachable")
-    monkeypatch.setattr(phoenix.client, "Client", lambda **kwargs: broken_client)
+    monkeypatch.setattr(
+        tracing,
+        "_list_prompt_versions",
+        MagicMock(side_effect=RuntimeError("phoenix unreachable")),
+    )
 
     assert (
         tracing.sync_prompt(
@@ -351,11 +468,8 @@ def test_sync_prompt_degrades_when_disabled_or_unreachable(
 def test_sync_prompt_backs_off_after_failure(
     exporter, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    import phoenix.client
-
-    broken_client = MagicMock()
-    broken_client.prompts.get.side_effect = RuntimeError("phoenix unreachable")
-    monkeypatch.setattr(phoenix.client, "Client", lambda **kwargs: broken_client)
+    list_versions = MagicMock(side_effect=RuntimeError("phoenix unreachable"))
+    monkeypatch.setattr(tracing, "_list_prompt_versions", list_versions)
     monkeypatch.setattr(tracing, "_client", None)
 
     for _ in range(3):
@@ -369,7 +483,7 @@ def test_sync_prompt_backs_off_after_failure(
         )
 
     # One failed attempt is remembered instead of retried on every turn.
-    assert broken_client.prompts.get.call_count == 1
+    assert list_versions.call_count == 1
 
 
 def test_default_session_tags_llm_spans_with_system_prompt_version(

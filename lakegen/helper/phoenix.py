@@ -35,6 +35,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 from time import monotonic
 from typing import TYPE_CHECKING, Any
+from urllib.parse import quote
 
 if TYPE_CHECKING:
     from opentelemetry.trace import Span as OtelSpan
@@ -227,6 +228,35 @@ def _get_client() -> Any | None:
     return _client
 
 
+def _list_prompt_versions(client: Any, name: str) -> list[Mapping[str, Any]]:
+    """Fetch every stored version of prompt ``name`` through the Phoenix client."""
+    http = getattr(client, "_client", None)
+    if http is None:
+        return []
+    path = f"v1/prompts/{quote(name, safe='')}/versions"
+    versions: list[Mapping[str, Any]] = []
+    cursor: str | None = None
+    while True:
+        params: dict[str, object] = {"limit": 100}
+        if cursor is not None:
+            params["cursor"] = cursor
+        response = http.get(path, params=params)
+        if response.status_code == 404:
+            return []
+        response.raise_for_status()
+        payload = response.json()
+        data = payload.get("data")
+        if not isinstance(data, list) or not all(
+            isinstance(item, Mapping) for item in data
+        ):
+            raise ValueError("Phoenix returned a malformed prompt version list.")
+        versions.extend(data)
+        next_cursor = payload.get("next_cursor")
+        if not isinstance(next_cursor, str) or not next_cursor:
+            return versions
+        cursor = next_cursor
+
+
 def _sync_prompt_version(
     key: tuple[str, str],
     *,
@@ -241,20 +271,21 @@ def _sync_prompt_version(
         return None
 
     try:
-        from phoenix.client.types.prompts import PromptVersion
-    except ImportError:
-        return None
-
-    try:
-        existing = client.prompts.get(prompt_identifier=name)
-    except ValueError:  # no prompt with that name yet
-        existing = None
+        versions = _list_prompt_versions(client, name)
     except Exception:  # noqa: BLE001 - prompt sync is best-effort
         return None
 
-    metadata = getattr(existing, "metadata", None)
-    if isinstance(metadata, Mapping) and metadata.get("sha256") == digest:
-        return existing.id if isinstance(existing.id, str) else None
+    for version in versions:
+        metadata = version.get("metadata")
+        if isinstance(metadata, Mapping) and metadata.get("sha256") == digest:
+            version_id = version.get("id")
+            if isinstance(version_id, str):
+                return version_id
+
+    try:
+        from phoenix.client.types.prompts import PromptVersion
+    except ImportError:
+        return None
 
     try:
         created = client.prompts.create(
