@@ -257,6 +257,54 @@ def _list_prompt_versions(client: Any, name: str) -> list[Mapping[str, Any]]:
         cursor = next_cursor
 
 
+_FINGERPRINT_LIMIT = 5
+_FINGERPRINT_MAX_CHARS = 200
+
+
+def _clip_fingerprint(line: str) -> str:
+    if len(line) <= _FINGERPRINT_MAX_CHARS:
+        return line
+    clipped = line[:_FINGERPRINT_MAX_CHARS]
+    head, separator, _ = clipped.rpartition(" ")
+    return head if separator and head else clipped
+
+
+def _fingerprints_from_template(template: str) -> tuple[str, ...]:
+    """Pick a few distinctive lines from a prompt to use as fingerprints."""
+    fingerprints: list[str] = []
+    fallback: str | None = None
+    in_code_block = False
+    for raw_line in template.splitlines():
+        stripped = raw_line.strip()
+        if stripped.startswith("```"):
+            in_code_block = not in_code_block
+            continue
+        if in_code_block:
+            continue
+        line = " ".join(stripped.lstrip("#-*+").split()).lower()
+        if not line:
+            continue
+        line = _clip_fingerprint(line)
+        if fallback is None:
+            fallback = line
+        if len(line) < 18 or len(line.split()) < 3:
+            continue
+        if line not in fingerprints:
+            fingerprints.append(line)
+        if len(fingerprints) >= _FINGERPRINT_LIMIT:
+            break
+    if not fingerprints and fallback:
+        fingerprints.append(fallback)
+    return tuple(fingerprints)
+
+
+def _prompt_metadata(digest: str, fingerprints: tuple[str, ...]) -> dict[str, Any]:
+    metadata: dict[str, Any] = {"sha256": digest}
+    if fingerprints:
+        metadata["fingerprints"] = list(fingerprints)
+    return metadata
+
+
 def _sync_prompt_version(
     key: tuple[str, str],
     *,
@@ -276,11 +324,16 @@ def _sync_prompt_version(
         return None
 
     for version in versions:
-        metadata = version.get("metadata")
-        if isinstance(metadata, Mapping) and metadata.get("sha256") == digest:
+        existing_metadata = version.get("metadata")
+        if (
+            isinstance(existing_metadata, Mapping)
+            and existing_metadata.get("sha256") == digest
+        ):
             version_id = version.get("id")
             if isinstance(version_id, str):
                 return version_id
+
+    metadata = _prompt_metadata(digest, _fingerprints_from_template(template))
 
     try:
         from phoenix.client.types.prompts import PromptVersion
@@ -295,7 +348,7 @@ def _sync_prompt_version(
                 model_name=model,
                 model_provider=_phoenix_provider(provider),
                 template_format="NONE",
-                metadata={"sha256": digest},
+                metadata=metadata,
             ),
         )
     except Exception:  # noqa: BLE001 - prompt sync is best-effort
@@ -320,8 +373,10 @@ def sync_prompt(
 
     Identical content is stored once: versions are matched by a content hash in
     their metadata, and the result is cached for the life of the process. A
-    failed lookup backs off instead of retrying on every turn. Degrades to
-    ``None`` when Phoenix is disabled, unconfigured, or unreachable.
+    failed lookup backs off instead of retrying on every turn. Fingerprints are
+    extracted from the template and fixed in the version metadata when it is
+    created. Degrades to ``None`` when Phoenix is disabled, unconfigured, or
+    unreachable.
     """
     if not enabled() or not template:
         return None
