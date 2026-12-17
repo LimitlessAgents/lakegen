@@ -14,6 +14,7 @@ def open_session(mgr: SessionManager, *args, **kwargs) -> Session:
 def pytest_configure(config: pytest.Config) -> None:
     """Block .env from enabling Postgres before test modules import the app."""
     os.environ["LAKEGEN_DATABASE_URL"] = ""
+    os.environ["PHOENIX_COLLECTOR_ENDPOINT"] = ""
 
 
 @pytest.fixture(autouse=True)

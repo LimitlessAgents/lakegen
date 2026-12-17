@@ -17,6 +17,7 @@ from lakegen.agent.policy import ContextPolicy
 from lakegen.agent.serialization import serialize_agent_loop_result
 from lakegen.core.error.base import BaseError
 from lakegen.core.error.code import ErrorCode
+from lakegen.helper import phoenix as tracing
 from lakegen.inference import StreamChunk
 from lakegen.session.environment import Environment
 from lakegen.session.model import SessionState, SessionTurnResult
@@ -147,58 +148,102 @@ class Session:
                     self.state.messages = self.state.messages.without_anchors()
                 self.state.config = agent_config
                 cancel = cancel_event if cancel_event is not None else threading.Event()
-                system_prompt = self._loop._build_prompt(
-                    agent_config,
-                    effective_catalog,
-                )
-                tools = self._tools.list_definitions()
 
-                self._compress_history(
-                    agent_config,
-                    system_prompt,
-                    tools,
-                    cancel,
-                )
-
-                try:
-                    loop_result = self._loop.invoke(
-                        agent_config=agent_config,
-                        conversation=self.state.messages,
-                        user_text=user_text,
-                        catalog_name=effective_catalog,
-                        catalog_switched_from=None,
-                        stream=stream,
-                        on_chunk=on_chunk,
-                        cancel_event=cancel,
-                        context_policy=self._context_policy(agent_config),
-                    )
-                except AgentLoopFailure as failure:
-                    self._persist_result(
-                        failure.result,
-                        agent_config,
-                        system_prompt,
-                        tools,
-                        cancel,
-                    )
-                    raise failure.error.with_traceback(
-                        failure.error.__traceback__
-                    ) from None
-
-                turn_id = self._persist_result(
-                    loop_result,
-                    agent_config,
-                    system_prompt,
-                    tools,
-                    cancel,
-                )
-                return SessionTurnResult(
-                    id=turn_id,
-                    result=loop_result,
-                    config=agent_config,
-                )
+                # The session scope must enclose the turn span rather than sit
+                # inside it, so every span emitted while the turn runs is
+                # tagged with this Phoenix session.
+                with (
+                    tracing.session(self.id),
+                    tracing.span(
+                        "turn",
+                        kind=tracing.SpanKind.AGENT,
+                        attributes={
+                            "session.id": self.id,
+                            "catalog": effective_catalog,
+                            **tracing.agent_attributes(agent_config),
+                        },
+                    ) as turn,
+                ):
+                    turn.set_input(user_text)
+                    try:
+                        result = self._run_turn(
+                            agent_config=agent_config,
+                            user_text=user_text,
+                            catalog_name=effective_catalog,
+                            stream=stream,
+                            on_chunk=on_chunk,
+                            cancel=cancel,
+                        )
+                    except AgentLoopFailure as failure:
+                        turn.set_attribute(
+                            "stop_reason", failure.result.stop_reason.value
+                        )
+                        raise failure.error.with_traceback(
+                            failure.error.__traceback__
+                        ) from None
+                    turn.set_attribute("stop_reason", result.result.stop_reason.value)
+                    turn.set_output(result.result.final_message)
+                    return result
         finally:
             if self._manager is not None:
                 self._manager.unpin_session(self.id)
+
+    def _run_turn(
+        self,
+        *,
+        agent_config: AgentConfig,
+        user_text: str,
+        catalog_name: str,
+        stream: bool,
+        on_chunk: Callable[[StreamChunk], None] | None,
+        cancel: threading.Event,
+    ) -> SessionTurnResult:
+        system_prompt = self._loop._build_prompt(agent_config, catalog_name)
+        tools = self._tools.list_definitions()
+
+        self._compress_history(
+            agent_config,
+            system_prompt,
+            tools,
+            cancel,
+        )
+
+        try:
+            loop_result = self._loop.invoke(
+                agent_config=agent_config,
+                conversation=self.state.messages,
+                user_text=user_text,
+                catalog_name=catalog_name,
+                catalog_switched_from=None,
+                stream=stream,
+                on_chunk=on_chunk,
+                cancel_event=cancel,
+                context_policy=self._context_policy(agent_config),
+            )
+        except AgentLoopFailure as failure:
+            # Persist the partial turn, then let ``send`` record why it ended
+            # before the original error reaches the caller.
+            self._persist_result(
+                failure.result,
+                agent_config,
+                system_prompt,
+                tools,
+                cancel,
+            )
+            raise
+
+        turn_id = self._persist_result(
+            loop_result,
+            agent_config,
+            system_prompt,
+            tools,
+            cancel,
+        )
+        return SessionTurnResult(
+            id=turn_id,
+            result=loop_result,
+            config=agent_config,
+        )
 
     def _persist_result(
         self,
@@ -294,6 +339,7 @@ class Session:
                 compression_prompt=agent_config.compression_prompt,
                 cancel_event=cancel_event,
                 base_url=agent_config.base_url,
+                trace_attributes=tracing.agent_attributes(agent_config),
             )
             if compression is None:
                 return

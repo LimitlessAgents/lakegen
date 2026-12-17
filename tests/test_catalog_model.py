@@ -61,7 +61,7 @@ def test_rest_maps_sigv4_properties() -> None:
         "uri": "https://catalog.example",
         "rest.signing-name": "execute-api",
         "rest.signing-region": "us-east-1",
-        "rest.sigv4-enabled": True,
+        "rest.sigv4-enabled": "true",
     }
 
 

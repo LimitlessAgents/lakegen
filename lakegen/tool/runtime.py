@@ -6,6 +6,7 @@ from pydantic import ValidationError
 from lakegen.core.catalog.service import CatalogService, catalog_service
 from lakegen.core.error.base import BaseError
 from lakegen.core.error.code import ErrorCode
+from lakegen.helper import phoenix as tracing
 from lakegen.tool.model import ToolCall, ToolOutput
 from lakegen.tool.registry import ToolRegistry
 from lakegen.tool.registry import registry as default_registry
@@ -54,7 +55,27 @@ class ToolRuntime:
         return outputs
 
     def _run_one(self, call: ToolCall, *, catalog_name: str) -> ToolOutput:
+        call_id = call.id
+        name = call.name
 
+        # A tool span per call. Failures come back as a ``ToolOutput`` rather
+        # than an exception, so the outcome is reported as attributes.
+        with tracing.span(
+            name,
+            kind=tracing.SpanKind.TOOL,
+            attributes={"tool.name": name, "tool.id": call_id},
+        ) as traced:
+            traced.set_input(call.arguments)
+            output = self._execute(call, catalog_name=catalog_name)
+            traced.set_attribute("ok", output.ok)
+            if output.ok:
+                traced.set_output(output.response)
+            else:
+                traced.set_output({"ok": False, "error": output.error})
+                traced.set_attribute("error.code", output.error.get("code"))
+            return output
+
+    def _execute(self, call: ToolCall, *, catalog_name: str) -> ToolOutput:
         call_id = call.id
         name = call.name
         arguments = call.arguments

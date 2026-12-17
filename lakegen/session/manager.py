@@ -3,7 +3,7 @@ from __future__ import annotations
 import os
 import threading
 import uuid
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from datetime import datetime
 
 from lakegen.agent import AgentConfig, Conversation
@@ -60,6 +60,26 @@ def _non_default[T](value: T, default: T) -> T | None:
     return None if value == default else value
 
 
+# NULL already means "use the current default", so an explicit ``None`` prompt
+# name (do not publish) needs its own stored value.
+_PROMPT_NAME_UNSET = ""
+
+
+def _stored_prompt_name(value: str | None, default: str | None) -> str | None:
+    """Store a prompt name, keeping an explicit ``None`` distinct from NULL."""
+    if value == default:
+        return None
+    return _PROMPT_NAME_UNSET if value is None else value
+
+
+def _restored_prompt_name(row: dict[str, object], default: str | None) -> str | None:
+    """Read a stored prompt name: NULL keeps the default, "" means ``None``."""
+    stored = row.get("prompt_name")
+    if not isinstance(stored, str):
+        return default
+    return None if stored == _PROMPT_NAME_UNSET else stored
+
+
 def _first_present[T](*values: T | None) -> T | None:
     return next((value for value in values if value is not None), None)
 
@@ -98,6 +118,7 @@ class SessionManager:
             compression_model=self.config.compression_model,
             context_window=self.env.context_policy.window,
             base_url=self.config.base_url,
+            prompt_name="lakegen-system",
         )
 
     def pin_session(self, session_id: str, session: Session | None = None) -> None:
@@ -182,6 +203,9 @@ class SessionManager:
                     ),
                     "compression_model": _non_default(
                         config.compression_model, defaults.compression_model
+                    ),
+                    "prompt_name": _stored_prompt_name(
+                        config.prompt_name, defaults.prompt_name
                     ),
                     "model": _non_default(config.model, defaults.model),
                     "provider": _non_default(config.provider, defaults.provider),
@@ -385,11 +409,13 @@ class SessionManager:
     ) -> AgentConfig:
         """Rebuild the config the session ran on.
 
-        Prompts are fixed at creation and come from the session row. Inference
+        Prompts and the prompt registry name are fixed at creation and come
+        from the session row, including an explicit ``None`` name. Inference
         settings may have changed, so the newest turn is the truth; the session
         row holds the ones it was created with.
         """
-        return self._default_agent_config().with_overrides(
+        defaults = self._default_agent_config()
+        config = defaults.with_overrides(
             system_prompt=self._optional_string(row, "system_prompt"),
             compression_prompt=self._optional_string(row, "compression_prompt"),
             compression_model=self._optional_string(row, "compression_model"),
@@ -405,6 +431,12 @@ class SessionManager:
                 self._optional_int(last_turn, "context_window"),
                 self._optional_int(row, "context_window"),
             ),
+        )
+        # ``with_overrides`` treats ``None`` as "keep the current value", but a
+        # stored ``None`` prompt name means the session publishes nothing.
+        return replace(
+            config,
+            prompt_name=_restored_prompt_name(row, defaults.prompt_name),
         )
 
     @staticmethod

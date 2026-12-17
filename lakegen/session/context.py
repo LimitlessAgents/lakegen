@@ -2,11 +2,13 @@ from __future__ import annotations
 
 import json
 import threading
+from collections.abc import Mapping
 from dataclasses import asdict, dataclass, replace
-from typing import Literal
+from typing import Any, Literal
 
 from lakegen.agent.model import CompressionEvent, CompressionScope, Conversation
-from lakegen.inference import ChatRequest, Message, Role, Router
+from lakegen.helper import phoenix as tracing
+from lakegen.inference import ChatRequest, Message, Role, Router, TokenUsage
 from lakegen.tool.model import ToolDefinition
 
 _COMPRESS_INSTRUCTION = "Now write the compressed summary of the conversation above."
@@ -110,6 +112,7 @@ class ContextEngine:
         compression_prompt: str,
         cancel_event: threading.Event,
         base_url: str | None = None,
+        trace_attributes: Mapping[str, Any] | None = None,
     ) -> Compression | None:
         """Replace old messages with one summary, or return ``None`` when
         there is nothing safe to compress."""
@@ -126,6 +129,7 @@ class ContextEngine:
             compression_prompt=compression_prompt,
             cancel_event=cancel_event,
             base_url=base_url,
+            trace_attributes=trace_attributes,
         )
         if summary is None:
             return None
@@ -231,6 +235,7 @@ class ContextEngine:
         compression_prompt: str,
         cancel_event: threading.Event,
         base_url: str | None,
+        trace_attributes: Mapping[str, Any] | None = None,
     ) -> Message | None:
         request = ChatRequest(
             model=model,
@@ -242,21 +247,52 @@ class ContextEngine:
             tools=[],
             base_url=base_url,
         )
+        prompt = tracing.resolve_prompt(
+            "lakegen-compression",
+            compression_prompt,
+            model=model,
+            provider=provider,
+        )
 
-        text_parts: list[str] = []
-        for chunk in router.stream(provider, request, cancel_event=cancel_event):
+        with tracing.span(
+            "llm.compress",
+            kind=tracing.SpanKind.LLM,
+            # ``model`` is the compression model, which may differ from the
+            # turn's model in ``trace_attributes``.
+            attributes={
+                **(trace_attributes or {}),
+                "model": model,
+                "provider": provider,
+            },
+            stream=True,
+        ) as traced:
+            traced.set_prompt(prompt)
+            if traced.active:
+                traced.set_input(
+                    {
+                        "system": compression_prompt,
+                        "messages": [asdict(message) for message in request.messages],
+                    }
+                )
+            text_parts: list[str] = []
+            tokens: TokenUsage | None = None
+            for chunk in router.stream(provider, request, cancel_event=cancel_event):
+                if cancel_event.is_set():
+                    return None
+                if chunk.text:
+                    text_parts.append(chunk.text)
+                if chunk.done and chunk.tokens is not None:
+                    tokens = chunk.tokens
             if cancel_event.is_set():
                 return None
-            if chunk.text:
-                text_parts.append(chunk.text)
-        if cancel_event.is_set():
-            return None
 
-        content = "".join(text_parts).strip()
-        if not content:
-            return None
+            content = "".join(text_parts).strip()
+            traced.set_output({"content": content or None})
+            traced.set_token_usage(tokens)
+            if not content:
+                return None
 
-        return Message(role=Role.USER, content=content, is_summary=True)
+            return Message(role=Role.USER, content=content, is_summary=True)
 
     def _largest_trimmable(self, messages: list[Message]) -> int | None:
         candidates = [
