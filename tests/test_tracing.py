@@ -368,6 +368,110 @@ def test_sync_prompt_creates_when_lookup_returns_404(
     assert [created["id"] for created in fake_phoenix_prompts.created] == ["pv-1"]
 
 
+def test_sync_prompt_fingerprints_are_fixed_at_creation(
+    exporter, fake_phoenix_prompts: _FakePromptsAPI
+) -> None:
+    version_id = tracing.sync_prompt(
+        "lakegen-system",
+        "prompt v1",
+        model="gpt-4o-mini",
+        provider="openai",
+    )
+
+    assert version_id == "pv-1"
+    digest = hashlib.sha256(b"prompt v1").hexdigest()
+    expected = {"sha256": digest, "fingerprints": ["prompt v1"]}
+    assert fake_phoenix_prompts.created[0]["version"].metadata == expected
+
+    # A subsequent sync reuses the version and its creation-time metadata.
+    tracing._prompt_versions.clear()
+    assert (
+        tracing.sync_prompt(
+            "lakegen-system",
+            "prompt v1",
+            model="gpt-4o-mini",
+            provider="openai",
+        )
+        == "pv-1"
+    )
+    assert len(fake_phoenix_prompts.created) == 1
+    assert fake_phoenix_prompts.versions["lakegen-system"][0]["metadata"] == expected
+
+
+def test_sync_prompt_derives_fingerprints_for_new_custom_prompt(
+    exporter, fake_phoenix_prompts: _FakePromptsAPI
+) -> None:
+    template = """## Role
+You are a careful custom assistant for warehouse inspections.
+
+- Always verify the active catalog before answering a question.
+- Never invent table names, row counts, or snapshot identifiers.
+"""
+    version_id = tracing.sync_prompt(
+        "custom-system",
+        template,
+        model="gpt-4o-mini",
+        provider="openai",
+    )
+
+    assert version_id == "pv-1"
+    assert fake_phoenix_prompts.created[0]["version"].metadata == {
+        "sha256": hashlib.sha256(template.encode("utf-8")).hexdigest(),
+        "fingerprints": [
+            "you are a careful custom assistant for warehouse inspections.",
+            "always verify the active catalog before answering a question.",
+            "never invent table names, row counts, or snapshot identifiers.",
+        ],
+    }
+
+
+def test_fingerprints_from_template_skips_code_and_caps_length() -> None:
+    long_line = " ".join(f"word{index}" for index in range(80))
+    template = f"""You are a careful custom assistant for warehouse inspections.
+```
+def internal_helper(value):
+    return value
+```
+{long_line}
+"""
+    fingerprints = tracing._fingerprints_from_template(template)
+
+    assert fingerprints[0] == (
+        "you are a careful custom assistant for warehouse inspections."
+    )
+    assert all(
+        len(fingerprint) <= tracing._FINGERPRINT_MAX_CHARS
+        for fingerprint in fingerprints
+    )
+    assert not any("internal_helper" in fingerprint for fingerprint in fingerprints)
+    assert all(fingerprint in template.lower() for fingerprint in fingerprints)
+
+
+def test_sync_prompt_reuses_existing_custom_version_fingerprints(
+    exporter, fake_phoenix_prompts: _FakePromptsAPI
+) -> None:
+    template = "You are a custom assistant for warehouse inspections."
+    fake_phoenix_prompts.versions["custom-system"] = [
+        {
+            "id": "pv-existing",
+            "metadata": {
+                "sha256": hashlib.sha256(template.encode("utf-8")).hexdigest(),
+                "fingerprints": ["existing fingerprint"],
+            },
+        }
+    ]
+
+    version_id = tracing.sync_prompt(
+        "custom-system",
+        template,
+        model="gpt-4o-mini",
+        provider="openai",
+    )
+
+    assert version_id == "pv-existing"
+    assert fake_phoenix_prompts.created == []
+
+
 def test_sync_prompt_reuses_an_older_version(
     exporter, fake_phoenix_prompts: _FakePromptsAPI
 ) -> None:
@@ -506,6 +610,9 @@ def test_default_session_tags_llm_spans_with_system_prompt_version(
     assert (
         created["version"].metadata["sha256"]
         == hashlib.sha256(SYSTEM_PROMPT.encode("utf-8")).hexdigest()
+    )
+    assert created["version"].metadata["fingerprints"] == list(
+        tracing._fingerprints_from_template(SYSTEM_PROMPT)
     )
     # Only the static prompt is versioned; the per-turn catalog line is not.
     assert created["version"]._dumps()["template"]["messages"][0]["content"] == (
