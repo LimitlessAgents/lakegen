@@ -35,8 +35,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 from time import monotonic
 from typing import TYPE_CHECKING, Any
-from urllib.parse import quote, urlencode
-from urllib.request import urlopen
+from urllib.parse import quote
 
 if TYPE_CHECKING:
     from opentelemetry.trace import Span as OtelSpan
@@ -229,20 +228,23 @@ def _get_client() -> Any | None:
     return _client
 
 
-def _list_prompt_versions(name: str) -> list[Mapping[str, Any]]:
-    """Fetch every stored version of prompt ``name`` from Phoenix's REST API."""
-    endpoint = (os.getenv(_ENDPOINT_ENV) or "").rstrip("/")
-    if not endpoint:
+def _list_prompt_versions(client: Any, name: str) -> list[Mapping[str, Any]]:
+    """Fetch every stored version of prompt ``name`` through the Phoenix client."""
+    http = getattr(client, "_client", None)
+    if http is None:
         return []
-    path = f"{endpoint}/v1/prompts/{quote(name, safe='')}/versions"
+    path = f"v1/prompts/{quote(name, safe='')}/versions"
     versions: list[Mapping[str, Any]] = []
     cursor: str | None = None
     while True:
         params: dict[str, object] = {"limit": 100}
         if cursor is not None:
             params["cursor"] = cursor
-        with urlopen(f"{path}?{urlencode(params)}", timeout=5) as response:
-            payload = json.load(response)
+        response = http.get(path, params=params)
+        if response.status_code == 404:
+            return []
+        response.raise_for_status()
+        payload = response.json()
         data = payload.get("data")
         if not isinstance(data, list) or not all(
             isinstance(item, Mapping) for item in data
@@ -264,8 +266,12 @@ def _sync_prompt_version(
 ) -> str | None:
     """Reuse the Phoenix version whose content matches, or create a new one."""
     name, digest = key
+    client = _get_client()
+    if client is None:
+        return None
+
     try:
-        versions = _list_prompt_versions(name)
+        versions = _list_prompt_versions(client, name)
     except Exception:  # noqa: BLE001 - prompt sync is best-effort
         return None
 
@@ -275,10 +281,6 @@ def _sync_prompt_version(
             version_id = version.get("id")
             if isinstance(version_id, str):
                 return version_id
-
-    client = _get_client()
-    if client is None:
-        return None
 
     try:
         from phoenix.client.types.prompts import PromptVersion
