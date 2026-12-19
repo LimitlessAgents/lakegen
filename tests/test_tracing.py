@@ -154,6 +154,7 @@ def exporter(monkeypatch: pytest.MonkeyPatch):
 def _reset_prompts() -> None:
     tracing._prompt_versions.clear()
     tracing._prompt_retry_at.clear()
+    tracing._warned_failures.clear()
 
 
 class _FakeResponse:

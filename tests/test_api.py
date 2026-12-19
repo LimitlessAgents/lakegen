@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import logging
 import threading
 from datetime import datetime
 from unittest.mock import MagicMock
@@ -420,7 +421,7 @@ def test_turn_sse(client: TestClient, agent_runner: MagicMock) -> None:
     assert kwargs["context_window"] is None
 
 
-def test_turn_sse_error(client: TestClient, agent_runner: MagicMock) -> None:
+def test_turn_sse_error(client: TestClient, agent_runner: MagicMock, caplog) -> None:
     def _boom(*_a, **_k):
         raise BaseError(ErrorCode.NOT_FOUND, "Session not found.")
 
@@ -436,6 +437,51 @@ def test_turn_sse_error(client: TestClient, agent_runner: MagicMock) -> None:
     assert "event: error" in body
     assert '"message": "Session not found."' in body
     assert f'"code": "{ErrorCode.NOT_FOUND.value}"' in body
+    assert [r for r in caplog.records if r.name == "lakegen.api.routes.chat"] == []
+
+
+def test_turn_sse_unexpected_error_logs_once(
+    client: TestClient, agent_runner: MagicMock, caplog
+) -> None:
+    caplog.set_level(logging.ERROR, logger="lakegen.api.routes.chat")
+    secret_text = "SECRET USER MESSAGE"
+    agent_runner.run_turn.side_effect = RuntimeError("worker crashed")
+    with client.stream(
+        "POST",
+        f"/v1/sessions/{_SESSION_ID}/turns",
+        json={"text": secret_text, "catalog_name": "prod"},
+    ) as res:
+        assert res.status_code == 200
+        body = "".join(res.iter_text())
+
+    assert "event: error" in body
+    assert '"message": "An unexpected error occurred."' in body
+    records = [r for r in caplog.records if r.name == "lakegen.api.routes.chat"]
+    assert len(records) == 1
+    assert records[0].levelno == logging.ERROR
+    assert records[0].exc_info is not None
+    assert secret_text not in caplog.text
+
+
+def test_unexpected_server_error_logs_and_returns_500(
+    client: TestClient, catalogs: MagicMock, caplog
+) -> None:
+    caplog.set_level(logging.ERROR, logger="lakegen.api.errors")
+    catalogs.list.side_effect = RuntimeError("unexpected database failure")
+    unraising_client = TestClient(client.app, raise_server_exceptions=False)
+
+    res = unraising_client.get("/v1/catalogs")
+
+    assert res.status_code == 500
+    assert res.json() == {
+        "code": ErrorCode.INTERNAL.value,
+        "message": "The service is temporarily unavailable.",
+    }
+    records = [r for r in caplog.records if r.name == "lakegen.api.errors"]
+    assert len(records) == 1
+    assert records[0].levelno == logging.ERROR
+    assert records[0].exc_info is not None
+    assert "GET /v1/catalogs" in records[0].getMessage()
 
 
 def test_local_run_adapter_create_and_turn() -> None:

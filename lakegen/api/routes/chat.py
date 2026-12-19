@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import threading
 from collections.abc import AsyncIterator
 from queue import Empty, Queue
@@ -25,6 +26,7 @@ from lakegen.core.error.base import BaseError
 from lakegen.core.error.code import ErrorCode
 from lakegen.session import AgentTurnInfo
 
+logger = logging.getLogger(__name__)
 router = APIRouter(
     prefix="/v1/sessions",
     tags=["chat"],
@@ -94,7 +96,12 @@ async def run_turn(
                         data=error_body_for(exc).model_dump(mode="json"),
                     )
                 )
-            except Exception:  # noqa: BLE001
+            except Exception as error:
+                logger.error(
+                    "Unexpected error while running a turn for session %s.",
+                    session_id,
+                    exc_info=error,
+                )
                 events.put(
                     AgentEvent(
                         type=AgentEventType.ERROR,

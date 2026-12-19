@@ -1,3 +1,4 @@
+import logging
 import threading
 from dataclasses import replace
 from unittest.mock import MagicMock
@@ -112,7 +113,8 @@ def test_history_compression_replaces_state_and_marks_the_turn() -> None:
     ]
 
 
-def test_history_compression_failure_keeps_raw_history() -> None:
+def test_history_compression_failure_keeps_raw_history(caplog) -> None:
+    caplog.set_level(logging.WARNING, logger="lakegen.session.session")
     env = _env()
     env.context_engine.measure.return_value = ContextMeasurement(
         total=200_000,
@@ -130,6 +132,11 @@ def test_history_compression_failure_keeps_raw_history() -> None:
 
     env.agent_turn_repository.update_summary.assert_not_called()
     assert [message.content for message in session.state.messages.messages] == ["old"]
+    records = [r for r in caplog.records if r.name == "lakegen.session.session"]
+    assert len(records) == 1
+    assert records[0].levelno == logging.WARNING
+    assert records[0].exc_info is not None
+    assert "old" not in records[0].getMessage()
 
 
 def test_history_compression_without_progress_is_discarded() -> None:

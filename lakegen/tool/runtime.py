@@ -1,4 +1,5 @@
 import json
+import logging
 import threading
 
 from pydantic import ValidationError
@@ -10,6 +11,8 @@ from lakegen.helper import phoenix as tracing
 from lakegen.tool.model import ToolCall, ToolOutput
 from lakegen.tool.registry import ToolRegistry
 from lakegen.tool.registry import registry as default_registry
+
+logger = logging.getLogger(__name__)
 
 
 class ToolRuntime:
@@ -159,7 +162,12 @@ class ToolRuntime:
             )
         # Anything unexpected: wrap as INTERNAL so the batch still returns cleanly.
         # Attach the original as the cause so its type/message survive in to_dict.
-        except Exception as e:  # noqa: BLE001
+        except Exception as e:
+            logger.warning(
+                "Unexpected error while running tool %r.",
+                name,
+                exc_info=e,
+            )
             return ToolOutput(
                 tool_name=name,
                 tool_call_id=call_id,

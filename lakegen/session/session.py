@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 import threading
 from collections.abc import Callable
 from dataclasses import replace
@@ -27,6 +28,8 @@ if TYPE_CHECKING:
     import psycopg
 
     from lakegen.session.manager import SessionManager
+
+logger = logging.getLogger(__name__)
 
 
 class Session:
@@ -360,9 +363,14 @@ class Session:
                 context_source=after.source,
             )
             self.state.messages = compression.messages
-        except Exception:  # noqa: BLE001
+        except Exception as error:
             # Compression must never break an otherwise-successful turn. The
             # raw history stays intact and the next gate retries.
+            logger.warning(
+                "History compression failed for session %s; keeping raw history.",
+                self.id,
+                exc_info=error,
+            )
             return
 
     def spawn(self, config: AgentConfig) -> str:

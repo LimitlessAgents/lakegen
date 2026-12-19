@@ -9,10 +9,15 @@ are read from the metadata log because DDL is a metadata-only commit and does
 not create a snapshot.
 """
 
+from __future__ import annotations
+
+import logging
 from typing import Any
 
 from lakegen.tool.iceberg.model import ColumnLineageArguments
 from lakegen.tool.registry import registry
+
+logger = logging.getLogger(__name__)
 
 _DESCRIPTION = (
     "Traces a column across schema versions and reports when it was added, "
@@ -130,7 +135,13 @@ def _schema_history(table_name: str, catalog) -> dict[str, Any]:
             previous = catalog.read_metadata_file(
                 table_name, _pick(entry, "metadata-file", "metadata_file")
             )
-        except Exception:  # noqa: BLE001
+        except Exception as error:  # noqa: BLE001
+            logger.warning(
+                "Metadata log for table %r is unreadable (%s); "
+                "truncating older history.",
+                table_name,
+                type(error).__name__,
+            )
             truncated = True
             break
         versions.append(version(previous, _pick(entry, "timestamp-ms", "timestamp_ms")))
