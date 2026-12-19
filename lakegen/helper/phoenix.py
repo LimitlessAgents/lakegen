@@ -427,8 +427,6 @@ def agent_attributes(agent_config: AgentConfig) -> dict[str, Any]:
     return {
         "model": agent_config.model,
         "provider": agent_config.provider,
-        "uses_custom_system_prompt": agent_config.uses_custom_system_prompt,
-        "uses_custom_compression_prompt": agent_config.uses_custom_compression_prompt,
         "system_prompt_sha256": agent_config.system_prompt_sha256,
         "compression_prompt_sha256": agent_config.compression_prompt_sha256,
     }

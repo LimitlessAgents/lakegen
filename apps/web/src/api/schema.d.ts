@@ -173,8 +173,8 @@ export interface components {
          * CreateSessionResponse
          * @description The new session and what it will run on.
          *
-         *     The flags say whether a custom prompt was used; the hashes say which text
-         *     it is, so a caller can verify it without receiving the prompt.
+         *     The hashes say which exact prompt text it uses, so a caller can verify it
+         *     without receiving the prompt.
          */
         CreateSessionResponse: {
             /** Id */
@@ -185,10 +185,6 @@ export interface components {
             provider: string;
             /** Context Window */
             context_window: number;
-            /** Uses Custom System Prompt */
-            uses_custom_system_prompt: boolean;
-            /** Uses Custom Compression Prompt */
-            uses_custom_compression_prompt: boolean;
             /** System Prompt Sha256 */
             system_prompt_sha256: string;
             /** Compression Prompt Sha256 */

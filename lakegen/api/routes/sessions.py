@@ -58,8 +58,6 @@ def create_session(
         model=config.model,
         provider=config.provider,
         context_window=config.context_window,
-        uses_custom_system_prompt=config.uses_custom_system_prompt,
-        uses_custom_compression_prompt=config.uses_custom_compression_prompt,
         system_prompt_sha256=config.system_prompt_sha256,
         compression_prompt_sha256=config.compression_prompt_sha256,
     )

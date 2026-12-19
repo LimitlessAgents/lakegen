@@ -224,8 +224,6 @@ def test_create_session(client: TestClient, agent_runner: MagicMock) -> None:
     assert body["model"] == "gpt-4o-mini"
     assert body["provider"] == "openai"
     assert body["context_window"] == 200_000
-    assert body["uses_custom_system_prompt"] is True
-    assert body["uses_custom_compression_prompt"] is False
     # A caller can check the exact text without receiving it.
     assert body["system_prompt_sha256"] == hashlib.sha256(b"sys").hexdigest()
     assert len(body["compression_prompt_sha256"]) == 64

@@ -66,16 +66,14 @@ class CreateSessionRequest(APIModel):
 class CreateSessionResponse(APIModel):
     """The new session and what it will run on.
 
-    The flags say whether a custom prompt was used; the hashes say which text
-    it is, so a caller can verify it without receiving the prompt.
+    The hashes say which exact prompt text it uses, so a caller can verify it
+    without receiving the prompt.
     """
 
     id: str
     model: str
     provider: str
     context_window: int
-    uses_custom_system_prompt: bool
-    uses_custom_compression_prompt: bool
     system_prompt_sha256: str
     compression_prompt_sha256: str
 
