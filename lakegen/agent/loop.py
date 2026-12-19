@@ -29,6 +29,7 @@ from lakegen.inference import (
 from lakegen.inference import (
     router as default_router,
 )
+from lakegen.logging_config import log_error_once
 from lakegen.tool.model import ToolDefinition, ToolOutput
 from lakegen.tool.runtime import ToolRuntime
 from lakegen.tool.runtime import runtime as default_tool_runtime
@@ -331,13 +332,14 @@ class AgentLoop:
                             tool_name=output.tool_name,
                         )
                     )
-        except Exception as error:
+        except Exception as error:  # noqa: BLE001 - wrap any turn failure
             if not isinstance(error, BaseError):
-                logger.error(
+                log_error_once(
+                    logger,
                     "Agent turn failed after %d iteration(s) for catalog %r.",
                     turns,
                     catalog_name,
-                    exc_info=error,
+                    error=error,
                 )
             if (
                 stream
