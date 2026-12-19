@@ -15,10 +15,12 @@ from lakegen.agent import AgentConfig, StopReason
 from lakegen.api.app import create_app
 from lakegen.api.auth.local import LocalAuth
 from lakegen.api.run.local import LocalRunAdapter
+from lakegen.core.catalog.service import CatalogService
 from lakegen.core.persistence import PostgresPersistence
 from lakegen.core.persistence.repository.agent_turn_repository import (
     AgentTurnRepository,
 )
+from lakegen.core.persistence.repository.catalog_repository import CatalogRepository
 from lakegen.helper import phoenix as tracing
 from lakegen.inference import StreamChunk
 from lakegen.logging_config import format_exception_without_messages
@@ -144,14 +146,15 @@ def test_unexpected_loop_failure_logs_once_through_real_runner(caplog) -> None:
         if record.name in {"lakegen.agent.loop", "lakegen.api.routes.chat"}
     ]
     assert len(records) == 1
-    assert records[0].name == "lakegen.agent.loop"
+    assert records[0].name == "lakegen.api.routes.chat"
     assert records[0].levelno == logging.ERROR
     assert records[0].exc_info is not None
+    assert session_id in records[0].getMessage()
     assert secret not in caplog.text
     assert "RuntimeError" in caplog.text
 
 
-def test_save_failure_logs_at_persistence_layer_through_real_runner(
+def test_save_failure_logs_once_at_turn_boundary_through_real_runner(
     caplog, monkeypatch
 ) -> None:
     logging_config.configure_logging()
@@ -189,9 +192,55 @@ def test_save_failure_logs_at_persistence_layer_through_real_runner(
         }
     ]
     assert len(records) == 1
-    assert records[0].name == "lakegen.core.persistence.postgres"
+    assert records[0].name == "lakegen.api.routes.chat"
     assert records[0].levelno == logging.ERROR
     assert records[0].exc_info is not None
+    assert session_id in records[0].getMessage()
+    assert secret not in caplog.text
+    assert "RuntimeError" in caplog.text
+
+
+def test_catalog_db_failure_logs_once_at_http_boundary(caplog, monkeypatch) -> None:
+    logging_config.configure_logging()
+    caplog.set_level(logging.ERROR)
+    secret = "SECRET DB FAILURE"
+    monkeypatch.setattr(
+        "lakegen.core.persistence.postgres.psycopg.connect",
+        MagicMock(side_effect=RuntimeError(f"database unavailable: {secret}")),
+    )
+    service = CatalogService(
+        repository=CatalogRepository(
+            PostgresPersistence("postgresql://localhost/lakegen")
+        )
+    )
+    client = TestClient(
+        create_app(
+            authenticator=LocalAuth(),
+            agent_runner=MagicMock(),
+            catalogs_service=service,
+            cors_origins=[],
+            max_in_flight_turns=1,
+        ),
+        raise_server_exceptions=False,
+    )
+
+    res = client.get("/v1/catalogs")
+
+    assert res.status_code == 500
+    records = [
+        record
+        for record in caplog.records
+        if record.name
+        in {
+            "lakegen.core.persistence.postgres",
+            "lakegen.api.errors",
+        }
+    ]
+    assert len(records) == 1
+    assert records[0].name == "lakegen.api.errors"
+    assert records[0].levelno == logging.ERROR
+    assert records[0].exc_info is not None
+    assert "GET /v1/catalogs" in records[0].getMessage()
     assert secret not in caplog.text
     assert "RuntimeError" in caplog.text
 

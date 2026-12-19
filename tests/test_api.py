@@ -462,8 +462,14 @@ def test_turn_sse_unexpected_error_returns_generic_error(
     assert "event: error" in body
     assert '"message": "An unexpected error occurred."' in body
     assert secret_text not in body
-    # Runners log their own failures; the route only translates to SSE.
-    assert [r for r in caplog.records if r.name == "lakegen.api.routes.chat"] == []
+    records = [r for r in caplog.records if r.name == "lakegen.api.routes.chat"]
+    assert len(records) == 1
+    assert records[0].levelno == logging.ERROR
+    assert records[0].exc_info is not None
+    assert _SESSION_ID in records[0].getMessage()
+    assert secret_text not in caplog.text
+    assert "RuntimeError" in caplog.text
+    assert "ValueError" in caplog.text
 
 
 def test_unexpected_server_error_logs_and_returns_500(

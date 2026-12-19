@@ -183,7 +183,7 @@ class Session:
                         )
                         raise failure.error.with_traceback(
                             failure.error.__traceback__
-                        ) from None
+                        ) from failure.error.__cause__
                     turn.set_attribute("stop_reason", result.result.stop_reason.value)
                     turn.set_output(result.result.final_message)
                     return result

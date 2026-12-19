@@ -1,4 +1,3 @@
-import logging
 import os
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
@@ -6,14 +5,11 @@ from pathlib import Path
 
 import psycopg
 from psycopg import sql
-from psycopg.errors import UniqueViolation
 from psycopg.rows import dict_row
 
-from lakegen.core.error.base import BaseError
 from lakegen.core.persistence.migrations import migrate
 
 _SCHEMA_PATH = Path(__file__).with_name("schema")
-logger = logging.getLogger(__name__)
 
 
 def _statements(sql_text: str) -> list[str]:
@@ -55,17 +51,8 @@ class PostgresPersistence:
                 "PostgreSQL persistence is not configured; set LAKEGEN_DATABASE_URL."
             )
 
-        try:
-            with psycopg.connect(self.url) as connection:
-                yield connection
-        except (BaseError, UniqueViolation, TypeError, ValueError):
-            raise
-        except Exception as error:
-            logger.error(
-                "Persistence transaction failed.",
-                exc_info=error,
-            )
-            raise
+        with psycopg.connect(self.url) as connection:
+            yield connection
 
     def ensure_schema(self) -> None:
         """Apply migrations and schema files in order. Call at process startup."""

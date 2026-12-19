@@ -243,13 +243,8 @@ def test_crash_preserves_visible_output_and_terminal_marker(caplog):
     ]
     assert failure.result.turn_messages.messages[1].content == "partial"
     assert "crashed" in failure.result.turn_messages.messages[-1].content
-    records = [r for r in caplog.records if r.name == "lakegen.agent.loop"]
-    assert len(records) == 1
-    assert records[0].levelno == logging.ERROR
-    assert records[0].exc_info is not None
-    assert "partial" not in records[0].getMessage()
-    assert secret not in caplog.text
-    assert "RuntimeError" in caplog.text
+    # Failures propagate to the turn boundary; the loop does not log them.
+    assert [r for r in caplog.records if r.name == "lakegen.agent.loop"] == []
 
 
 def test_base_error_crash_is_not_logged(caplog):
