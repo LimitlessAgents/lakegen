@@ -5,6 +5,7 @@ from __future__ import annotations
 import importlib
 import logging
 import threading
+from dataclasses import replace
 from unittest.mock import MagicMock
 
 from fastapi.testclient import TestClient
@@ -14,9 +15,11 @@ from lakegen.agent import AgentConfig, StopReason
 from lakegen.api.app import create_app
 from lakegen.api.auth.local import LocalAuth
 from lakegen.api.run.local import LocalRunAdapter
+from lakegen.core.persistence import PostgresPersistence
 from lakegen.helper import phoenix as tracing
 from lakegen.logging_config import format_exception_without_messages
-from lakegen.session import SessionManager
+from lakegen.session import Environment, SessionManager
+from lakegen.session.context import ContextMeasurement
 
 _SESSION_ID = "550e8400-e29b-41d4-a716-446655440000"
 
@@ -59,6 +62,80 @@ def test_format_exception_without_messages_handles_context_chain() -> None:
     assert "ValueError" in rendered
     assert "RuntimeError" in rendered
     assert "another exception occurred" in rendered
+
+
+def test_unexpected_loop_failure_logs_once_through_real_runner(caplog) -> None:
+    logging_config.configure_logging()
+    caplog.set_level(logging.ERROR)
+    secret = "SECRET PROVIDER TOKEN"
+
+    class _CrashingRouter:
+        def stream(self, provider, request, *, cancel_event):
+            raise RuntimeError(f"provider echoed {secret}")
+
+    persistence = MagicMock(spec=PostgresPersistence)
+    persistence.configured = False
+    context_engine = MagicMock()
+    context_engine.measure.return_value = ContextMeasurement(
+        total=10, history=10, turn=0, source="estimated"
+    )
+    session_repository = MagicMock()
+    session_repository.exists.return_value = True
+    session_repository.set_name_if_empty.return_value = None
+    agent_turn_repository = MagicMock()
+    agent_turn_repository.create.return_value = 10
+    agent_turn_repository.latest_id.return_value = 9
+    env = replace(
+        Environment.default(),
+        catalog_service=MagicMock(),
+        inference_router=_CrashingRouter(),
+        persistence=persistence,
+        context_engine=context_engine,
+        session_repository=session_repository,
+        agent_turn_repository=agent_turn_repository,
+    )
+    manager = SessionManager(env=env)
+    created = manager.create(
+        AgentConfig(
+            model="test-model",
+            system_prompt="test",
+            provider="openai",
+            max_turns=3,
+        ),
+        owner_id="local",
+        catalog_name="prod",
+    )
+    client = TestClient(
+        create_app(
+            authenticator=LocalAuth(),
+            agent_runner=LocalRunAdapter(manager=manager),
+            catalogs_service=MagicMock(),
+            cors_origins=[],
+            max_in_flight_turns=1,
+        )
+    )
+
+    with client.stream(
+        "POST",
+        f"/v1/sessions/{created.id}/turns",
+        json={"text": "hello", "catalog_name": "prod"},
+    ) as res:
+        assert res.status_code == 200
+        body = "".join(res.iter_text())
+
+    assert "event: error" in body
+    assert secret not in body
+    records = [
+        record
+        for record in caplog.records
+        if record.name in {"lakegen.agent.loop", "lakegen.api.routes.chat"}
+    ]
+    assert len(records) == 1
+    assert records[0].name == "lakegen.api.routes.chat"
+    assert records[0].levelno == logging.ERROR
+    assert records[0].exc_info is not None
+    assert secret not in caplog.text
+    assert "RuntimeError" in caplog.text
 
 
 def test_configure_logging_is_idempotent_and_reads_level_env(
