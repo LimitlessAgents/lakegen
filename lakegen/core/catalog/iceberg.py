@@ -10,6 +10,13 @@ from lakegen.core.catalog.serialize import (
 from lakegen.core.error.base import BaseError
 from lakegen.core.error.code import ErrorCode
 
+_AWS_STORAGE_ALIASES = {
+    "client.access-key-id": "s3.access-key-id",
+    "client.secret-access-key": "s3.secret-access-key",
+    "client.session-token": "s3.session-token",
+    "client.region": "s3.region",
+}
+
 
 class IcebergCatalog(BaseCatalog):
     """Iceberg catalog backed by PyIceberg."""
@@ -17,6 +24,51 @@ class IcebergCatalog(BaseCatalog):
     def __init__(self, spec: ResolvedCatalogSpec):
         self.spec = spec
         self.catalog = None
+
+    def _load_table(self, table_name: str):
+        """Load a table and let explicit catalog settings override vended IO config."""
+        table = self.catalog.load_table(table_name)
+        self._apply_file_io_overrides(table)
+        return table
+
+    def _apply_file_io_overrides(self, table) -> None:
+        """Apply user-provided catalog properties over REST-vended table config.
+
+        REST catalogs may return a table-level ``s3.endpoint``/credential set
+        that overrides the connection configured by the user. Explicit values
+        from the catalog spec should win; omitted fields keep the vended values.
+        """
+        if getattr(self.spec, "catalog_type", None) != "rest":
+            return
+        _, props = self.spec.iceberg_kwargs()
+        if not props:
+            return
+
+        overrides = dict(props)
+        for key, alias in _AWS_STORAGE_ALIASES.items():
+            if key in overrides:
+                overrides[alias] = overrides[key]
+            elif alias in overrides:
+                overrides[key] = overrides[alias]
+
+        io_properties = dict(getattr(table.io, "properties", {}) or {})
+        # Explicit static credentials replace any vended session token.
+        if (
+            "client.access-key-id" in overrides
+            or "client.secret-access-key" in overrides
+        ):
+            for key in ("client.session-token", "s3.session-token"):
+                if key not in overrides:
+                    io_properties.pop(key, None)
+        io_properties.update(overrides)
+
+        from pyiceberg.io import load_file_io
+
+        location = getattr(table, "metadata_location", None)
+        table.io = load_file_io(
+            io_properties,
+            location if isinstance(location, str) else None,
+        )
 
     @property
     def name(self) -> str:
@@ -69,7 +121,7 @@ class IcebergCatalog(BaseCatalog):
     def get_table_metadata(self, table_name: str) -> dict[str, Any]:
         """Return table metadata as a plain dict safe for JSON serialization."""
         try:
-            table = self.catalog.load_table(table_name)
+            table = self._load_table(table_name)
             result: dict[str, Any] = {}
 
             # If table.metadata is available (PyIceberg TableMetadata or dict),
@@ -132,7 +184,7 @@ class IcebergCatalog(BaseCatalog):
     def inspect_snapshots(self, table_name: str) -> list[dict[str, Any]]:
         """Return snapshot history as JSON-native rows."""
         try:
-            table = self.catalog.load_table(table_name)
+            table = self._load_table(table_name)
             return arrow_table_to_rows(table.inspect.snapshots())
         except Exception as e:
             raise BaseError(
@@ -148,7 +200,7 @@ class IcebergCatalog(BaseCatalog):
     ) -> list[dict[str, Any]]:
         """Return raw PyIceberg partition rows for a table snapshot."""
         try:
-            table = self.catalog.load_table(table_name)
+            table = self._load_table(table_name)
             return arrow_table_to_rows(
                 table.inspect.partitions(snapshot_id=snapshot_id)
             )
@@ -167,7 +219,7 @@ class IcebergCatalog(BaseCatalog):
         try:
             from pyiceberg.serializers import FromInputFile
 
-            table = self.catalog.load_table(table_name)
+            table = self._load_table(table_name)
             metadata = FromInputFile.table_metadata(table.io.new_input(metadata_file))
             return _json_safe(metadata.model_dump(mode="json"))
         except Exception as e:
@@ -212,7 +264,7 @@ class IcebergCatalog(BaseCatalog):
     ) -> list[dict[str, Any]]:
         """Return all raw PyIceberg data file rows for a table snapshot."""
         try:
-            table = self.catalog.load_table(table_name)
+            table = self._load_table(table_name)
             return arrow_table_to_rows(table.inspect.files(snapshot_id=snapshot_id))
         except Exception as e:
             raise BaseError(
@@ -276,7 +328,7 @@ class IcebergCatalog(BaseCatalog):
         error_message: str,
     ) -> dict[str, Any]:
         try:
-            table = self.catalog.load_table(table_name)
+            table = self._load_table(table_name)
             method = getattr(table.inspect, view)
             if time_travel:
                 arrow = method(snapshot_id=snapshot_id)
