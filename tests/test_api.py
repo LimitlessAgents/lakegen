@@ -441,11 +441,11 @@ def test_turn_sse_error(client: TestClient, agent_runner: MagicMock, caplog) -> 
     assert [r for r in caplog.records if r.name == "lakegen.api.routes.chat"] == []
 
 
-def test_turn_sse_unexpected_error_logs_once(
+def test_turn_sse_unexpected_error_returns_generic_error(
     client: TestClient, agent_runner: MagicMock, caplog
 ) -> None:
     configure_logging()
-    caplog.set_level(logging.ERROR, logger="lakegen.api.routes.chat")
+    caplog.set_level(logging.ERROR)
     secret_text = "SECRET USER MESSAGE"
     inner = ValueError(f"provider echoed {secret_text}")
     error = RuntimeError(f"worker crashed on {secret_text}")
@@ -461,12 +461,9 @@ def test_turn_sse_unexpected_error_logs_once(
 
     assert "event: error" in body
     assert '"message": "An unexpected error occurred."' in body
-    records = [r for r in caplog.records if r.name == "lakegen.api.routes.chat"]
-    assert len(records) == 1
-    assert records[0].levelno == logging.ERROR
-    assert records[0].exc_info is not None
-    assert secret_text not in caplog.text
-    assert "ValueError" in caplog.text
+    assert secret_text not in body
+    # The runner owns failure logging; the route only translates to SSE.
+    assert [r for r in caplog.records if r.name == "lakegen.api.routes.chat"] == []
 
 
 def test_unexpected_server_error_logs_and_returns_500(

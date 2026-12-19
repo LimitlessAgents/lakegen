@@ -131,7 +131,7 @@ def test_unexpected_loop_failure_logs_once_through_real_runner(caplog) -> None:
         if record.name in {"lakegen.agent.loop", "lakegen.api.routes.chat"}
     ]
     assert len(records) == 1
-    assert records[0].name == "lakegen.api.routes.chat"
+    assert records[0].name == "lakegen.agent.loop"
     assert records[0].levelno == logging.ERROR
     assert records[0].exc_info is not None
     assert secret not in caplog.text

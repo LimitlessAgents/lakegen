@@ -17,6 +17,7 @@ from lakegen.agent.model import (
     StopReason,
 )
 from lakegen.agent.policy import ContextPolicy, TurnCompressionState
+from lakegen.core.error.base import BaseError
 from lakegen.helper import phoenix as tracing
 from lakegen.inference import (
     ChatRequest,
@@ -330,7 +331,14 @@ class AgentLoop:
                             tool_name=output.tool_name,
                         )
                     )
-        except Exception as error:  # noqa: BLE001 - wrap any turn failure
+        except Exception as error:
+            if not isinstance(error, BaseError):
+                logger.error(
+                    "Agent turn failed after %d iteration(s) for catalog %r.",
+                    turns,
+                    catalog_name,
+                    exc_info=error,
+                )
             if (
                 stream
                 and not assistant_appended

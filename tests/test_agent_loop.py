@@ -210,12 +210,16 @@ def test_max_iterations_adds_terminal_marker():
     assert "reaching 1 agent iteration" in result.turn_messages.messages[-1].content
 
 
-def test_crash_preserves_visible_output_and_terminal_marker():
+def test_crash_preserves_visible_output_and_terminal_marker(caplog):
+    configure_logging()
+    caplog.set_level(logging.ERROR, logger="lakegen.agent.loop")
+    secret = "SECRET ERROR DETAIL"
+
     class _CrashingRouter(_FakeRouter):
         def stream(self, provider, request, *, cancel_event):
             self.stream_calls += 1
             yield StreamChunk(text="partial")
-            raise RuntimeError("provider disconnected")
+            raise RuntimeError(f"provider disconnected: {secret}")
 
     loop = AgentLoop(router=_CrashingRouter(), tool_runtime=_FakeTools())
 
@@ -239,6 +243,13 @@ def test_crash_preserves_visible_output_and_terminal_marker():
     ]
     assert failure.result.turn_messages.messages[1].content == "partial"
     assert "crashed" in failure.result.turn_messages.messages[-1].content
+    records = [r for r in caplog.records if r.name == "lakegen.agent.loop"]
+    assert len(records) == 1
+    assert records[0].levelno == logging.ERROR
+    assert records[0].exc_info is not None
+    assert "partial" not in records[0].getMessage()
+    assert secret not in caplog.text
+    assert "RuntimeError" in caplog.text
 
 
 def test_base_error_crash_is_not_logged(caplog):
