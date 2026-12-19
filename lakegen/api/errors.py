@@ -13,7 +13,6 @@ from starlette.exceptions import HTTPException
 from lakegen.api.schema import ErrorBody
 from lakegen.core.error.base import BaseError
 from lakegen.core.error.code import ErrorCode
-from lakegen.logging_config import log_error_once
 
 logger = logging.getLogger(__name__)
 
@@ -105,12 +104,11 @@ def register_exception_handlers(app: FastAPI) -> None:
     async def unexpected_error_handler(
         request: Request, exc: Exception
     ) -> JSONResponse:
-        log_error_once(
-            logger,
+        logger.error(
             "Unhandled error while processing %s %s.",
             request.method,
             request.url.path,
-            error=exc,
+            exc_info=exc,
         )
         return error_response(
             ErrorCode.INTERNAL,

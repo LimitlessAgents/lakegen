@@ -15,7 +15,6 @@ from types import TracebackType
 LOG_LEVEL_ENV = "LAKEGEN_LOG_LEVEL"
 _DEFAULT_LEVEL = logging.INFO
 _HANDLER_MARKER = "_lakegen_stderr_handler"
-_LOGGED_ATTR = "_lakegen_logged"
 _FORMAT = "%(asctime)s %(levelname)s %(name)s: %(message)s"
 _CAUSE_HEADER = "The above exception was the direct cause of the following exception:\n"
 _CONTEXT_HEADER = (
@@ -69,19 +68,6 @@ def format_exception_without_messages(exc_info: object) -> str:
         return f"{inner}{header}{block}"
 
     return render(error, set())
-
-
-def log_error_once(
-    logger: logging.Logger,
-    message: str,
-    *args: object,
-    error: BaseException,
-) -> None:
-    """Log an exception at its owning layer once, skipping later boundaries."""
-    if getattr(error, _LOGGED_ATTR, False):
-        return
-    logger.error(message, *args, exc_info=error)
-    setattr(error, _LOGGED_ATTR, True)
 
 
 class _SanitizingFormatter(logging.Formatter):

@@ -2,7 +2,6 @@ import logging
 import os
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
-from functools import wraps
 from pathlib import Path
 
 import psycopg
@@ -12,29 +11,9 @@ from psycopg.rows import dict_row
 
 from lakegen.core.error.base import BaseError
 from lakegen.core.persistence.migrations import migrate
-from lakegen.logging_config import log_error_once
 
 _SCHEMA_PATH = Path(__file__).with_name("schema")
 logger = logging.getLogger(__name__)
-
-
-def _log_persistence_errors(fn):
-    @wraps(fn)
-    def wrapped(self, *args, **kwargs):
-        try:
-            return fn(self, *args, **kwargs)
-        except (BaseError, UniqueViolation, TypeError, ValueError):
-            raise
-        except Exception as error:
-            log_error_once(
-                logger,
-                "Persistence operation %s failed.",
-                fn.__name__,
-                error=error,
-            )
-            raise
-
-    return wrapped
 
 
 def _statements(sql_text: str) -> list[str]:
@@ -82,14 +61,12 @@ class PostgresPersistence:
         except (BaseError, UniqueViolation, TypeError, ValueError):
             raise
         except Exception as error:
-            log_error_once(
-                logger,
+            logger.error(
                 "Persistence transaction failed.",
-                error=error,
+                exc_info=error,
             )
             raise
 
-    @_log_persistence_errors
     def ensure_schema(self) -> None:
         """Apply migrations and schema files in order. Call at process startup."""
         with self.transaction() as connection:
@@ -98,7 +75,6 @@ class PostgresPersistence:
                 for statement in _statements(schema_file.read_text()):
                     connection.execute(statement)
 
-    @_log_persistence_errors
     def insert(
         self,
         table_name: str,
@@ -135,7 +111,6 @@ class PostgresPersistence:
             cursor.execute(statement, tuple(data[column] for column in columns))
             return cursor.fetchone() if returning is not None else None
 
-    @_log_persistence_errors
     def execute(
         self,
         statement: str,
@@ -151,7 +126,6 @@ class PostgresPersistence:
 
         connection.execute(statement, parameters)
 
-    @_log_persistence_errors
     def fetch_one(
         self,
         statement: str,
@@ -165,7 +139,6 @@ class PostgresPersistence:
             cursor.execute(statement, parameters)
             return cursor.fetchone()
 
-    @_log_persistence_errors
     def fetch_all(
         self,
         statement: str,
