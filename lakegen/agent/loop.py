@@ -330,7 +330,7 @@ class AgentLoop:
                             tool_name=output.tool_name,
                         )
                     )
-        except Exception as error:  # noqa: BLE001 - wrap any turn failure
+        except Exception as error:  # wrap any turn failure
             if (
                 stream
                 and not assistant_appended
@@ -345,7 +345,7 @@ class AgentLoop:
                     )
                 )
             result = finish(StopReason.INTERNAL_ERROR)
-            raise AgentLoopFailure(result, error) from None
+            raise AgentLoopFailure(result, error) from error
 
         if cancel_event.is_set():
             return finish(StopReason.CANCELLED)

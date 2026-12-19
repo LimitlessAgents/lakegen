@@ -11,7 +11,7 @@ from unittest.mock import MagicMock
 from fastapi.testclient import TestClient
 
 from lakegen import logging_config
-from lakegen.agent import AgentConfig, StopReason
+from lakegen.agent import AgentConfig, AgentLoopFailure, StopReason
 from lakegen.api.app import create_app
 from lakegen.api.auth.local import LocalAuth
 from lakegen.api.run.local import LocalRunAdapter
@@ -154,34 +154,19 @@ def test_unexpected_loop_failure_logs_once_through_real_runner(caplog) -> None:
     assert "RuntimeError" in caplog.text
 
 
-def test_save_failure_logs_once_at_turn_boundary_through_real_runner(
-    caplog, monkeypatch
-) -> None:
-    logging_config.configure_logging()
-    caplog.set_level(logging.ERROR)
-    secret = "SECRET DB FAILURE"
-    monkeypatch.setattr(
-        "lakegen.core.persistence.postgres.psycopg.connect",
-        MagicMock(side_effect=RuntimeError(f"save failed: {secret}")),
+def _connect_ok_then_fail(secret: str) -> MagicMock:
+    """Let the latest-id lookup succeed, then fail the following write."""
+    connection = MagicMock()
+    connection.__enter__.return_value = connection
+    cursor = connection.cursor.return_value.__enter__.return_value
+    cursor.fetchone.return_value = {"id": 9}
+    return MagicMock(
+        side_effect=[connection, RuntimeError(f"save failed: {secret}")]
     )
 
-    class _SuccessfulRouter:
-        def stream(self, provider, request, *, cancel_event):
-            yield StreamChunk(text="hello")
-            yield StreamChunk(done=True)
 
-    repository = AgentTurnRepository(
-        PostgresPersistence("postgresql://localhost/lakegen")
-    )
-    client, session_id = _real_runner_client(
-        _SuccessfulRouter(),
-        agent_turn_repository=repository,
-    )
-    body = _run_turn(client, session_id)
-
-    assert "event: error" in body
-    assert secret not in body
-    records = [
+def _turn_log_records(caplog) -> list[logging.LogRecord]:
+    return [
         record
         for record in caplog.records
         if record.name
@@ -191,6 +176,42 @@ def test_save_failure_logs_once_at_turn_boundary_through_real_runner(
             "lakegen.api.routes.chat",
         }
     ]
+
+
+def test_save_failure_logs_once_at_turn_boundary_through_real_runner(
+    caplog, monkeypatch
+) -> None:
+    logging_config.configure_logging()
+    caplog.set_level(logging.ERROR)
+    secret = "SECRET DB FAILURE"
+    monkeypatch.setattr(
+        "lakegen.core.persistence.postgres.psycopg.connect",
+        _connect_ok_then_fail(secret),
+    )
+
+    class _SuccessfulRouter:
+        def __init__(self) -> None:
+            self.stream_calls = 0
+
+        def stream(self, provider, request, *, cancel_event):
+            self.stream_calls += 1
+            yield StreamChunk(text="hello")
+            yield StreamChunk(done=True)
+
+    router = _SuccessfulRouter()
+    repository = AgentTurnRepository(
+        PostgresPersistence("postgresql://localhost/lakegen")
+    )
+    client, session_id = _real_runner_client(
+        router,
+        agent_turn_repository=repository,
+    )
+    body = _run_turn(client, session_id)
+
+    assert router.stream_calls == 1
+    assert "event: error" in body
+    assert secret not in body
+    records = _turn_log_records(caplog)
     assert len(records) == 1
     assert records[0].name == "lakegen.api.routes.chat"
     assert records[0].levelno == logging.ERROR
@@ -198,6 +219,47 @@ def test_save_failure_logs_once_at_turn_boundary_through_real_runner(
     assert session_id in records[0].getMessage()
     assert secret not in caplog.text
     assert "RuntimeError" in caplog.text
+
+
+def test_crashed_turn_save_failure_keeps_original_error_in_log_chain(
+    caplog, monkeypatch
+) -> None:
+    logging_config.configure_logging()
+    caplog.set_level(logging.ERROR)
+    secret = "SECRET PROVIDER FAILURE"
+    provider_error = ValueError(f"provider crashed: {secret}")
+    monkeypatch.setattr(
+        "lakegen.core.persistence.postgres.psycopg.connect",
+        _connect_ok_then_fail(secret),
+    )
+
+    class _CrashingRouter:
+        def stream(self, provider, request, *, cancel_event):
+            raise provider_error
+
+    repository = AgentTurnRepository(
+        PostgresPersistence("postgresql://localhost/lakegen")
+    )
+    client, session_id = _real_runner_client(
+        _CrashingRouter(),
+        agent_turn_repository=repository,
+    )
+    body = _run_turn(client, session_id)
+
+    assert "event: error" in body
+    assert secret not in body
+    records = _turn_log_records(caplog)
+    assert len(records) == 1
+    assert records[0].name == "lakegen.api.routes.chat"
+    assert records[0].levelno == logging.ERROR
+    error = records[0].exc_info[1]
+    assert isinstance(error.__context__, AgentLoopFailure)
+    assert error.__context__.__cause__ is provider_error
+    assert secret not in caplog.text
+    assert "RuntimeError" in caplog.text
+    assert "ValueError" in caplog.text
+    assert "AgentLoopFailure" in caplog.text
+    assert "in stream" in caplog.text
 
 
 def test_catalog_db_failure_logs_once_at_http_boundary(caplog, monkeypatch) -> None:
