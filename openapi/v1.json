@@ -1704,14 +1704,6 @@
             "type": "integer",
             "title": "Context Window"
           },
-          "uses_custom_system_prompt": {
-            "type": "boolean",
-            "title": "Uses Custom System Prompt"
-          },
-          "uses_custom_compression_prompt": {
-            "type": "boolean",
-            "title": "Uses Custom Compression Prompt"
-          },
           "system_prompt_sha256": {
             "type": "string",
             "title": "System Prompt Sha256"
@@ -1728,13 +1720,11 @@
           "model",
           "provider",
           "context_window",
-          "uses_custom_system_prompt",
-          "uses_custom_compression_prompt",
           "system_prompt_sha256",
           "compression_prompt_sha256"
         ],
         "title": "CreateSessionResponse",
-        "description": "The new session and what it will run on.\n\nThe flags say whether a custom prompt was used; the hashes say which text\nit is, so a caller can verify it without receiving the prompt."
+        "description": "The new session and what it will run on.\n\nThe hashes say which exact prompt text it uses, so a caller can verify it\nwithout receiving the prompt."
       },
       "ErrorBody": {
         "properties": {

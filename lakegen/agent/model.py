@@ -118,14 +118,6 @@ class AgentConfig:
         )
 
     @property
-    def uses_custom_system_prompt(self) -> bool:
-        return self.system_prompt != SYSTEM_PROMPT
-
-    @property
-    def uses_custom_compression_prompt(self) -> bool:
-        return self.compression_prompt != COMPRESSION_PROMPT
-
-    @property
     def system_prompt_sha256(self) -> str:
         """Lets a caller verify the exact text the session runs on."""
         return hashlib.sha256(self.system_prompt.encode()).hexdigest()

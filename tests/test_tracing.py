@@ -238,8 +238,6 @@ def test_send_traces_the_turn_tree(exporter) -> None:
     assert turn.attributes["session.id"] == session.id
     assert turn.attributes["model"] == "test-model"
     assert turn.attributes["provider"] == "openai"
-    assert turn.attributes["uses_custom_system_prompt"] is True
-    assert turn.attributes["uses_custom_compression_prompt"] is False
     assert (
         turn.attributes["system_prompt_sha256"] == hashlib.sha256(b"test").hexdigest()
     )
@@ -257,8 +255,6 @@ def test_send_traces_the_turn_tree(exporter) -> None:
         assert span.attributes["openinference.span.kind"] == "LLM"
         assert span.attributes["model"] == "test-model"
         assert span.attributes["provider"] == "openai"
-        assert span.attributes["uses_custom_system_prompt"] is True
-        assert span.attributes["uses_custom_compression_prompt"] is False
         assert (
             span.attributes["system_prompt_sha256"]
             == hashlib.sha256(b"test").hexdigest()
@@ -623,8 +619,6 @@ def test_default_session_tags_llm_spans_with_system_prompt_version(
         assert span.attributes["llm.prompt_template.template"] == SYSTEM_PROMPT
         assert span.attributes["llm.prompt_template.version"] == "pv-1"
         assert "llm.prompt_template.variables" not in span.attributes
-        assert span.attributes["uses_custom_system_prompt"] is False
-        assert span.attributes["uses_custom_compression_prompt"] is False
         assert (
             span.attributes["system_prompt_sha256"]
             == hashlib.sha256(SYSTEM_PROMPT.encode("utf-8")).hexdigest()
@@ -716,8 +710,6 @@ def test_compression_span_records_agent_metadata_and_actual_model(exporter) -> N
     # The span keeps the model that actually ran the compression call.
     assert compress_span.attributes["model"] == "cheap-model"
     assert compress_span.attributes["provider"] == "anthropic"
-    assert compress_span.attributes["uses_custom_system_prompt"] is True
-    assert compress_span.attributes["uses_custom_compression_prompt"] is True
     assert (
         compress_span.attributes["system_prompt_sha256"]
         == hashlib.sha256(b"custom system").hexdigest()
