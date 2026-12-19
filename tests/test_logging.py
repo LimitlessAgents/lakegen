@@ -15,9 +15,50 @@ from lakegen.api.app import create_app
 from lakegen.api.auth.local import LocalAuth
 from lakegen.api.run.local import LocalRunAdapter
 from lakegen.helper import phoenix as tracing
+from lakegen.logging_config import format_exception_without_messages
 from lakegen.session import SessionManager
 
 _SESSION_ID = "550e8400-e29b-41d4-a716-446655440000"
+
+
+def test_exception_logging_redacts_messages_notes_and_chained_causes(
+    caplog, capsys
+) -> None:
+    logging_config.configure_logging()
+    secret = "sk-live-TOP-SECRET"
+    inner = ValueError(f"provider echoed {secret}")
+    inner.add_note(f"submitted prompt {secret}")
+    try:
+        raise RuntimeError(f"outer message {secret}") from inner
+    except RuntimeError as error:
+        logging.getLogger("lakegen.test").warning("operation failed", exc_info=error)
+
+    err = capsys.readouterr().err
+    assert secret not in err
+    assert secret not in caplog.text
+    assert "Traceback (most recent call last):" in err
+    assert "RuntimeError" in err
+    assert "ValueError" in err
+    assert "direct cause" in err
+    assert "raise RuntimeError" not in err
+
+
+def test_format_exception_without_messages_handles_context_chain() -> None:
+    secret = "secret-context-text"
+    try:
+        try:
+            raise ValueError(f"inner {secret}")
+        except ValueError:
+            raise RuntimeError(f"outer {secret}")
+    except RuntimeError as error:
+        rendered = format_exception_without_messages(
+            (type(error), error, error.__traceback__)
+        )
+
+    assert secret not in rendered
+    assert "ValueError" in rendered
+    assert "RuntimeError" in rendered
+    assert "another exception occurred" in rendered
 
 
 def test_configure_logging_is_idempotent_and_reads_level_env(
@@ -118,6 +159,7 @@ def test_lifespan_logs_ready_once(caplog) -> None:
 
 
 def test_auto_naming_failure_logs_warning_and_continues(caplog) -> None:
+    logging_config.configure_logging()
     caplog.set_level(logging.WARNING, logger="lakegen.api.run.local")
     secret_text = "SECRET USER PROMPT"
     manager = MagicMock(spec=SessionManager)
@@ -133,7 +175,9 @@ def test_auto_naming_failure_logs_warning_and_continues(caplog) -> None:
         ),
     )
     manager.get.return_value = session
-    manager.set_name_if_empty.side_effect = RuntimeError("name write failed")
+    manager.set_name_if_empty.side_effect = RuntimeError(
+        f"could not store {secret_text}"
+    )
     adapter = LocalRunAdapter(manager=manager)
 
     turn = adapter.run_turn(
@@ -154,6 +198,7 @@ def test_auto_naming_failure_logs_warning_and_continues(caplog) -> None:
 def test_phoenix_failures_warn_once_per_class_without_prompt_text(
     monkeypatch, caplog
 ) -> None:
+    logging_config.configure_logging()
     caplog.set_level(logging.WARNING, logger="lakegen.helper.phoenix")
     monkeypatch.setenv("PHOENIX_COLLECTOR_ENDPOINT", "http://phoenix.test")
     monkeypatch.setenv("LAKEGEN_TRACING", "1")
@@ -161,13 +206,13 @@ def test_phoenix_failures_warn_once_per_class_without_prompt_text(
     monkeypatch.setattr(tracing, "_prompt_versions", {})
     monkeypatch.setattr(tracing, "_prompt_retry_at", {})
     monkeypatch.setattr(tracing, "_client", MagicMock())
+    prompt_text = "SECRET PROMPT TEXT"
     monkeypatch.setattr(
         tracing,
         "_list_prompt_versions",
-        MagicMock(side_effect=RuntimeError("phoenix down")),
+        MagicMock(side_effect=RuntimeError(f"phoenix echoed {prompt_text}")),
     )
 
-    prompt_text = "SECRET PROMPT TEXT"
     for index in range(3):
         assert (
             tracing.sync_prompt(

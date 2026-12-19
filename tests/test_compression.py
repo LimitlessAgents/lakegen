@@ -7,6 +7,7 @@ from lakegen.agent import AgentConfig, AgentLoopResult, CompressionEvent, Conver
 from lakegen.agent.model import CompressionScope, StopReason
 from lakegen.core.persistence import PostgresPersistence
 from lakegen.inference import Message, Role
+from lakegen.logging_config import configure_logging
 from lakegen.session import Environment, Session, SessionManager
 from lakegen.session.context import Compression, ContextMeasurement
 from tests.conftest import open_session
@@ -114,7 +115,12 @@ def test_history_compression_replaces_state_and_marks_the_turn() -> None:
 
 
 def test_history_compression_failure_keeps_raw_history(caplog) -> None:
+    configure_logging()
     caplog.set_level(logging.WARNING, logger="lakegen.session.session")
+    secret = "SECRET PROMPT AND TOKEN"
+    inner = RuntimeError(f"provider echoed {secret}")
+    outer = ValueError(f"compression failed with {secret}")
+    outer.__cause__ = inner
     env = _env()
     env.context_engine.measure.return_value = ContextMeasurement(
         total=200_000,
@@ -122,7 +128,7 @@ def test_history_compression_failure_keeps_raw_history(caplog) -> None:
         turn=0,
         source="estimated",
     )
-    env.context_engine.compress.side_effect = RuntimeError("provider down")
+    env.context_engine.compress.side_effect = outer
     session = _session(env)
     session.state.messages.messages = [
         Message(role=Role.USER, content="old"),
@@ -137,6 +143,9 @@ def test_history_compression_failure_keeps_raw_history(caplog) -> None:
     assert records[0].levelno == logging.WARNING
     assert records[0].exc_info is not None
     assert "old" not in records[0].getMessage()
+    assert secret not in caplog.text
+    assert "RuntimeError" in caplog.text
+    assert "ValueError" in caplog.text
 
 
 def test_history_compression_without_progress_is_discarded() -> None:

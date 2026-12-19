@@ -7,6 +7,7 @@ from pydantic import BaseModel
 
 from lakegen.core.error.base import BaseError
 from lakegen.core.error.code import ErrorCode
+from lakegen.logging_config import configure_logging
 from lakegen.tool.model import ToolCall
 from lakegen.tool.registry import ToolRegistry
 from lakegen.tool.runtime import ToolRuntime
@@ -154,13 +155,18 @@ def test_base_error_from_handler_is_captured(caplog):
 
 
 def test_unexpected_exception_wrapped_as_internal(caplog):
+    configure_logging()
     caplog.set_level(logging.WARNING, logger="lakegen.tool.runtime")
+    secret = "SECRET ARGUMENT"
 
     def handler(arguments: _SimpleArguments):
-        raise RuntimeError("something exploded")
+        inner = ValueError(f"echoed {secret}")
+        outer = RuntimeError(f"something exploded with {secret}")
+        outer.__cause__ = inner
+        raise outer
 
     rt, name = _make_runtime_with_tool(handler)
-    out = _run(rt, name, {"value": "SECRET ARGUMENT"})
+    out = _run(rt, name, {"value": secret})
     assert out.ok is False
     assert out.error["code"] == "INTERNAL"
     records = [r for r in caplog.records if r.name == "lakegen.tool.runtime"]
@@ -168,7 +174,8 @@ def test_unexpected_exception_wrapped_as_internal(caplog):
     assert records[0].levelno == logging.WARNING
     assert records[0].exc_info is not None
     assert name in records[0].getMessage()
-    assert "SECRET ARGUMENT" not in caplog.text
+    assert secret not in caplog.text
+    assert "ValueError" in caplog.text
 
 
 def test_non_serializable_result_caught():

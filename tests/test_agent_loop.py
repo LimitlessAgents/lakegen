@@ -22,6 +22,7 @@ from lakegen.inference.model import (
     Role,
     StreamChunk,
 )
+from lakegen.logging_config import configure_logging
 from lakegen.session.context import Compression, ContextMeasurement
 from lakegen.tool.model import ToolCall, ToolOutput
 from lakegen.tool.runtime import ToolRuntime
@@ -210,13 +211,15 @@ def test_max_iterations_adds_terminal_marker():
 
 
 def test_crash_preserves_visible_output_and_terminal_marker(caplog):
+    configure_logging()
     caplog.set_level(logging.ERROR, logger="lakegen.agent.loop")
+    secret = "SECRET ERROR DETAIL"
 
     class _CrashingRouter(_FakeRouter):
         def stream(self, provider, request, *, cancel_event):
             self.stream_calls += 1
             yield StreamChunk(text="partial")
-            raise RuntimeError("provider disconnected")
+            raise RuntimeError(f"provider disconnected: {secret}")
 
     loop = AgentLoop(router=_CrashingRouter(), tool_runtime=_FakeTools())
 
@@ -245,6 +248,8 @@ def test_crash_preserves_visible_output_and_terminal_marker(caplog):
     assert records[0].levelno == logging.ERROR
     assert records[0].exc_info is not None
     assert "partial" not in records[0].getMessage()
+    assert secret not in caplog.text
+    assert "RuntimeError" in caplog.text
 
 
 def test_base_error_crash_is_not_logged(caplog):
@@ -430,10 +435,11 @@ def test_loop_compresses_after_tools_and_returns_the_visible_turn():
 
 class _FailingContext(_CompressingContext):
     def compress(self, *_args, **_kwargs):
-        raise RuntimeError("summarizer down")
+        raise RuntimeError("summarizer down with SECRET TURN TEXT")
 
 
 def test_turn_compression_failure_does_not_break_the_turn(caplog):
+    configure_logging()
     caplog.set_level(logging.WARNING, logger="lakegen.agent.loop")
     router = _TwoToolThenTextRouter()
     loop = AgentLoop(
@@ -462,3 +468,5 @@ def test_turn_compression_failure_does_not_break_the_turn(caplog):
     assert records[0].levelno == logging.WARNING
     assert records[0].exc_info is not None
     assert "hi" not in records[0].getMessage()
+    assert "SECRET TURN TEXT" not in caplog.text
+    assert "RuntimeError" in caplog.text

@@ -18,6 +18,7 @@ from lakegen.api.run.runner import AgentEvent, AgentEventType, TurnResult
 from lakegen.core.catalog.service import CatalogInfo
 from lakegen.core.error.base import BaseError
 from lakegen.core.error.code import ErrorCode
+from lakegen.logging_config import configure_logging
 from lakegen.session import AgentTurnInfo, NewSession, SessionInfo
 
 _SESSION_ID = "550e8400-e29b-41d4-a716-446655440000"
@@ -443,9 +444,13 @@ def test_turn_sse_error(client: TestClient, agent_runner: MagicMock, caplog) -> 
 def test_turn_sse_unexpected_error_logs_once(
     client: TestClient, agent_runner: MagicMock, caplog
 ) -> None:
+    configure_logging()
     caplog.set_level(logging.ERROR, logger="lakegen.api.routes.chat")
     secret_text = "SECRET USER MESSAGE"
-    agent_runner.run_turn.side_effect = RuntimeError("worker crashed")
+    inner = ValueError(f"provider echoed {secret_text}")
+    error = RuntimeError(f"worker crashed on {secret_text}")
+    error.__cause__ = inner
+    agent_runner.run_turn.side_effect = error
     with client.stream(
         "POST",
         f"/v1/sessions/{_SESSION_ID}/turns",
@@ -461,13 +466,16 @@ def test_turn_sse_unexpected_error_logs_once(
     assert records[0].levelno == logging.ERROR
     assert records[0].exc_info is not None
     assert secret_text not in caplog.text
+    assert "ValueError" in caplog.text
 
 
 def test_unexpected_server_error_logs_and_returns_500(
     client: TestClient, catalogs: MagicMock, caplog
 ) -> None:
+    configure_logging()
     caplog.set_level(logging.ERROR, logger="lakegen.api.errors")
-    catalogs.list.side_effect = RuntimeError("unexpected database failure")
+    secret = "SECRET DB PASSWORD"
+    catalogs.list.side_effect = RuntimeError(f"unexpected failure with {secret}")
     unraising_client = TestClient(client.app, raise_server_exceptions=False)
 
     res = unraising_client.get("/v1/catalogs")
@@ -482,6 +490,8 @@ def test_unexpected_server_error_logs_and_returns_500(
     assert records[0].levelno == logging.ERROR
     assert records[0].exc_info is not None
     assert "GET /v1/catalogs" in records[0].getMessage()
+    assert secret not in caplog.text
+    assert "Traceback (most recent call last):" in caplog.text
 
 
 def test_local_run_adapter_create_and_turn() -> None:
