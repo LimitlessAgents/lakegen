@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
@@ -14,13 +15,17 @@ from lakegen.api.openapi import install_openapi
 from lakegen.api.routes import catalogs, chat, health, sessions
 from lakegen.api.run.runner import AgentRunner
 from lakegen.core.catalog.service import CatalogService
+from lakegen.core.persistence import persistence
 from lakegen.helper import phoenix as tracing
+from lakegen.logging_config import configure_logging
 
+logger = logging.getLogger(__name__)
 _app: FastAPI | None = None
 
 
 @asynccontextmanager
 async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
+    logger.info("LakeGen API ready.")
     yield
     # Spans are exported in batches; anything still buffered is lost when the
     # process exits without a flush.
@@ -41,12 +46,18 @@ def create_app(
     defaults (tests).
     """
     load_dotenv()
+    configure_logging()
     state = build_app_state(
         authenticator=authenticator,
         agent_runner=agent_runner,
         catalogs=catalogs_service,
         cors_origins=cors_origins,
         max_in_flight_turns=max_in_flight_turns,
+    )
+    logger.info(
+        "LakeGen API starting (persistence configured: %s, tracing: %s).",
+        "yes" if persistence.configured else "no",
+        "enabled" if tracing.enabled() else "disabled",
     )
 
     app = FastAPI(title="LakeGen", version="0.1.0", lifespan=_lifespan)

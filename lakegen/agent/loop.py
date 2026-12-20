@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import threading
 from collections.abc import Callable, Iterator
 from dataclasses import asdict
@@ -33,6 +34,8 @@ from lakegen.tool.runtime import runtime as default_tool_runtime
 
 if TYPE_CHECKING:
     from lakegen.session.context import ContextEngine, ContextMeasurement
+
+logger = logging.getLogger(__name__)
 
 
 class AgentLoop:
@@ -110,10 +113,16 @@ class AgentLoop:
                         base_url=agent_config.base_url,
                         trace_attributes=tracing.agent_attributes(agent_config),
                     )
-                except Exception:  # noqa: BLE001
+                except Exception as error:
                     # Summarization is best-effort: a provider failure must not
                     # end an otherwise healthy turn. Emergency fitting below
                     # still bounds the request.
+                    logger.warning(
+                        "Turn compression failed for catalog %r; continuing "
+                        "with uncompressed turn.",
+                        catalog_name,
+                        exc_info=error,
+                    )
                     compression = None
                 if compression is not None:
                     active_turn = list(compression.messages.messages)
@@ -321,7 +330,7 @@ class AgentLoop:
                             tool_name=output.tool_name,
                         )
                     )
-        except Exception as error:  # noqa: BLE001
+        except Exception as error:  # wrap any turn failure
             if (
                 stream
                 and not assistant_appended
@@ -336,7 +345,7 @@ class AgentLoop:
                     )
                 )
             result = finish(StopReason.INTERNAL_ERROR)
-            raise AgentLoopFailure(result, error) from None
+            raise AgentLoopFailure(result, error) from error
 
         if cancel_event.is_set():
             return finish(StopReason.CANCELLED)

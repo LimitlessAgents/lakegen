@@ -1,5 +1,7 @@
 """Tests for inspect_column_lineage's metadata-log processing."""
 
+import logging
+
 from lakegen.tool.iceberg.column_lineage_tool import (
     _flatten_schema,
     inspect_column_lineage,
@@ -130,3 +132,44 @@ def test_inspect_column_lineage_detects_added_column():
     assert result["changes"][0]["change_type"] == "added"
     assert result["changes"][0]["metadata_timestamp"] == 2_000
     assert result["changes"][0]["snapshot_attribution"] == "metadata_only"
+
+
+def test_inspect_column_lineage_warns_when_metadata_log_is_unreadable(caplog):
+    caplog.set_level(
+        logging.WARNING,
+        logger="lakegen.tool.iceberg.column_lineage_tool",
+    )
+    metadata = {
+        "current-schema-id": 0,
+        "current-snapshot-id": 7,
+        "last-updated-ms": 2_000,
+        "schemas": [
+            {
+                "schema-id": 0,
+                "fields": [{"id": 1, "name": "id", "type": "long", "required": True}],
+            }
+        ],
+        "metadata-log": [
+            {"timestamp-ms": 1_000, "metadata-file": "s3://meta/SECRET-old.json"}
+        ],
+    }
+
+    class _UnreadableCatalog(FakeCatalog):
+        def read_metadata_file(self, table_name, metadata_file):
+            raise RuntimeError("metadata file pruned")
+
+    result = inspect_column_lineage(
+        ColumnLineageArguments(name="prod", table="sales.orders", column="id"),
+        _UnreadableCatalog(metadata),
+    )
+
+    assert result["window"]["history_truncated"] is True
+    records = [
+        r
+        for r in caplog.records
+        if r.name == "lakegen.tool.iceberg.column_lineage_tool"
+    ]
+    assert len(records) == 1
+    assert records[0].levelno == logging.WARNING
+    assert records[0].exc_info is None
+    assert "SECRET-old.json" not in caplog.text

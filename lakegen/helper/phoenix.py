@@ -27,10 +27,11 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import os
 import threading
 from collections.abc import Iterator, Mapping
-from contextlib import contextmanager, nullcontext, suppress
+from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass
 from enum import StrEnum
 from time import monotonic
@@ -42,6 +43,8 @@ if TYPE_CHECKING:
 
     from lakegen.agent.model import AgentConfig
 
+logger = logging.getLogger(__name__)
+
 TRACING_ENV = "LAKEGEN_TRACING"
 _ENDPOINT_ENV = "PHOENIX_COLLECTOR_ENDPOINT"
 _FALSY = {"0", "false", "no", "off"}
@@ -49,6 +52,24 @@ _FALSY = {"0", "false", "no", "off"}
 # A registry that keeps failing is retried at most once per interval rather
 # than on every turn.
 _PROMPT_RETRY_SECONDS = 30.0
+
+# Broken instrumentation must not flood the logs either: each failure class
+# warns once per process.
+_warn_lock = threading.Lock()
+_warned_failures: set[str] = set()
+
+
+def _warn_failure_once(
+    kind: str,
+    error: BaseException,
+    message: str,
+    *args: Any,
+) -> None:
+    with _warn_lock:
+        if kind in _warned_failures:
+            return
+        _warned_failures.add(kind)
+    logger.warning(message, *args, exc_info=error)
 
 
 class SpanKind(StrEnum):
@@ -98,8 +119,14 @@ class Span:
         cleaned = _attribute_value(value)
         if cleaned is None:
             return
-        with suppress(Exception):
+        try:
             self._span.set_attribute(key, cleaned)
+        except Exception as error:  # noqa: BLE001 - telemetry is best-effort
+            _warn_failure_once(
+                "span-attribute",
+                error,
+                "Phoenix span attribute update failed; continuing without it.",
+            )
 
     def set_attributes(self, attributes: Mapping[str, Any]) -> None:
         for key, value in attributes.items():
@@ -133,9 +160,15 @@ class Span:
     def record_exception(self, error: BaseException) -> None:
         if self._span is None:
             return
-        with suppress(Exception):
+        try:
             self._span.record_exception(error)
             self._span.set_status(_error_status())
+        except Exception as record_error:  # noqa: BLE001 - telemetry is best-effort
+            _warn_failure_once(
+                "span-record",
+                record_error,
+                "Phoenix span exception recording failed; continuing.",
+            )
 
     def _set_message(self, direction: str, value: Any) -> None:
         if self._span is None:
@@ -223,7 +256,12 @@ def _get_client() -> Any | None:
     try:
         # The client reads its endpoint, credentials and timeouts from env.
         _client = Client()
-    except Exception:  # noqa: BLE001 - a broken client must not break turns
+    except Exception as error:  # noqa: BLE001 - a broken client must not break turns
+        _warn_failure_once(
+            "client",
+            error,
+            "Phoenix client initialisation failed; prompt versioning disabled.",
+        )
         return None
     return _client
 
@@ -320,7 +358,12 @@ def _sync_prompt_version(
 
     try:
         versions = _list_prompt_versions(client, name)
-    except Exception:  # noqa: BLE001 - prompt sync is best-effort
+    except Exception as error:  # noqa: BLE001 - prompt sync is best-effort
+        _warn_failure_once(
+            "prompt-sync",
+            error,
+            "Phoenix prompt version lookup failed; skipping prompt sync.",
+        )
         return None
 
     for version in versions:
@@ -351,7 +394,12 @@ def _sync_prompt_version(
                 metadata=metadata,
             ),
         )
-    except Exception:  # noqa: BLE001 - prompt sync is best-effort
+    except Exception as error:  # noqa: BLE001 - prompt sync is best-effort
+        _warn_failure_once(
+            "prompt-sync",
+            error,
+            "Phoenix prompt version creation failed; skipping prompt sync.",
+        )
         return None
 
     return created.id if isinstance(created.id, str) else None
@@ -463,7 +511,12 @@ def _register() -> Any | None:
             auto_instrument=False,
             set_global_tracer_provider=False,
         )
-    except Exception:  # noqa: BLE001 - a broken collector must not break turns
+    except Exception as error:  # noqa: BLE001 - a broken collector must not break turns
+        _warn_failure_once(
+            "registration",
+            error,
+            "Phoenix tracing registration failed; tracing disabled.",
+        )
         return None
 
 
@@ -494,7 +547,12 @@ def span(
             set_status_on_exception=False,
         )
         otel_span = manager.__enter__()
-    except Exception:  # noqa: BLE001 - telemetry is best-effort
+    except Exception as error:  # noqa: BLE001 - telemetry is best-effort
+        _warn_failure_once(
+            "span-start",
+            error,
+            "Phoenix span failed to start; continuing without tracing.",
+        )
         yield Span()
         return
 
@@ -515,11 +573,17 @@ def span(
 
 
 def _exit_quietly(manager: Any, error: BaseException | None) -> None:
-    with suppress(Exception):
+    try:
         manager.__exit__(
             type(error) if error is not None else None,
             error,
             error.__traceback__ if error is not None else None,
+        )
+    except Exception as exit_error:  # noqa: BLE001 - telemetry is best-effort
+        _warn_failure_once(
+            "span-exit",
+            exit_error,
+            "Phoenix span failed to finish; continuing.",
         )
 
 
@@ -542,5 +606,11 @@ def flush() -> None:
     """Wait for buffered spans to export; call before a short-lived process exits."""
     if not _configured or _provider is None:
         return
-    with suppress(Exception):
+    try:
         _provider.force_flush()
+    except Exception as error:  # noqa: BLE001 - flush is best-effort
+        _warn_failure_once(
+            "flush",
+            error,
+            "Phoenix trace flush failed; buffered spans may be lost.",
+        )

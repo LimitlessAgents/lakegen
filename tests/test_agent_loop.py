@@ -1,5 +1,6 @@
 """Tests for lakegen.agent.loop.AgentLoop cancel and completion."""
 
+import logging
 import threading
 from collections.abc import Iterator
 
@@ -13,12 +14,15 @@ from lakegen.agent.model import (
     StopReason,
 )
 from lakegen.agent.policy import ContextPolicy
+from lakegen.core.error.base import BaseError
+from lakegen.core.error.code import ErrorCode
 from lakegen.inference.model import (
     ChatRequest,
     Message,
     Role,
     StreamChunk,
 )
+from lakegen.logging_config import configure_logging
 from lakegen.session.context import Compression, ContextMeasurement
 from lakegen.tool.model import ToolCall, ToolOutput
 from lakegen.tool.runtime import ToolRuntime
@@ -100,7 +104,8 @@ def test_completed_text_response():
     ]
 
 
-def test_cancel_before_first_model_call():
+def test_cancel_before_first_model_call(caplog):
+    caplog.set_level(logging.WARNING, logger="lakegen.agent.loop")
     cancel_event = threading.Event()
     cancel_event.set()
     router = _FakeRouter()
@@ -118,6 +123,7 @@ def test_cancel_before_first_model_call():
     assert result.final_message == ""
     assert result.turn_messages.messages[-1].role is Role.SYSTEM
     assert "stopped by the user" in result.turn_messages.messages[-1].content
+    assert [r for r in caplog.records if r.name == "lakegen.agent.loop"] == []
 
 
 def test_cancel_during_stream_preserves_visible_output():
@@ -204,12 +210,16 @@ def test_max_iterations_adds_terminal_marker():
     assert "reaching 1 agent iteration" in result.turn_messages.messages[-1].content
 
 
-def test_crash_preserves_visible_output_and_terminal_marker():
+def test_crash_preserves_visible_output_and_terminal_marker(caplog):
+    configure_logging()
+    caplog.set_level(logging.ERROR, logger="lakegen.agent.loop")
+    secret = "SECRET ERROR DETAIL"
+
     class _CrashingRouter(_FakeRouter):
         def stream(self, provider, request, *, cancel_event):
             self.stream_calls += 1
             yield StreamChunk(text="partial")
-            raise RuntimeError("provider disconnected")
+            raise RuntimeError(f"provider disconnected: {secret}")
 
     loop = AgentLoop(router=_CrashingRouter(), tool_runtime=_FakeTools())
 
@@ -233,6 +243,30 @@ def test_crash_preserves_visible_output_and_terminal_marker():
     ]
     assert failure.result.turn_messages.messages[1].content == "partial"
     assert "crashed" in failure.result.turn_messages.messages[-1].content
+    # Failures propagate to the turn boundary; the loop does not log them.
+    assert [r for r in caplog.records if r.name == "lakegen.agent.loop"] == []
+
+
+def test_base_error_crash_is_not_logged(caplog):
+    caplog.set_level(logging.ERROR, logger="lakegen.agent.loop")
+
+    class _BaseErrorRouter(_FakeRouter):
+        def stream(self, provider, request, *, cancel_event):
+            raise BaseError(ErrorCode.CONNECTION_FAILED, "provider unavailable")
+
+    loop = AgentLoop(router=_BaseErrorRouter(), tool_runtime=_FakeTools())
+
+    with pytest.raises(AgentLoopFailure):
+        loop.invoke(
+            _config(),
+            Conversation(),
+            "hi",
+            catalog_name="prod",
+            stream=True,
+            cancel_event=threading.Event(),
+        )
+
+    assert [r for r in caplog.records if r.name == "lakegen.agent.loop"] == []
 
 
 class _CapturingRouter(_FakeRouter):
@@ -396,10 +430,12 @@ def test_loop_compresses_after_tools_and_returns_the_visible_turn():
 
 class _FailingContext(_CompressingContext):
     def compress(self, *_args, **_kwargs):
-        raise RuntimeError("summarizer down")
+        raise RuntimeError("summarizer down with SECRET TURN TEXT")
 
 
-def test_turn_compression_failure_does_not_break_the_turn():
+def test_turn_compression_failure_does_not_break_the_turn(caplog):
+    configure_logging()
+    caplog.set_level(logging.WARNING, logger="lakegen.agent.loop")
     router = _TwoToolThenTextRouter()
     loop = AgentLoop(
         router=router,
@@ -422,3 +458,10 @@ def test_turn_compression_failure_does_not_break_the_turn():
     assert result.final_message == "final"
     assert result.compression_events == ()
     assert router.requests[2].messages[-1].role is Role.TOOL
+    records = [r for r in caplog.records if r.name == "lakegen.agent.loop"]
+    assert len(records) == 1
+    assert records[0].levelno == logging.WARNING
+    assert records[0].exc_info is not None
+    assert "hi" not in records[0].getMessage()
+    assert "SECRET TURN TEXT" not in caplog.text
+    assert "RuntimeError" in caplog.text

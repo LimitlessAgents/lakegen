@@ -1,11 +1,13 @@
 """Tests for lakegen.tool.runtime.ToolRuntime."""
 
+import logging
 from unittest.mock import MagicMock
 
 from pydantic import BaseModel
 
 from lakegen.core.error.base import BaseError
 from lakegen.core.error.code import ErrorCode
+from lakegen.logging_config import configure_logging
 from lakegen.tool.model import ToolCall
 from lakegen.tool.registry import ToolRegistry
 from lakegen.tool.runtime import ToolRuntime
@@ -133,17 +135,15 @@ def test_dispatch_injects_catalog_connection():
 # ---------------------------------------------------------------------------
 
 
-def test_validation_error_returns_invalid_argument():
-    def handler(arguments: _SimpleArguments):
-        return {}
-
-    rt, name = _make_runtime_with_tool(handler)
+def test_validation_error_returns_invalid_argument(caplog):
+    rt, name = _make_runtime_with_tool(lambda arguments: {})
     out = _run(rt, name, {"value": None})
     assert out.ok is False
     assert out.error["code"] == ErrorCode.INVALID_ARGUMENT.value
+    assert [r for r in caplog.records if r.name == "lakegen.tool.runtime"] == []
 
 
-def test_base_error_from_handler_is_captured():
+def test_base_error_from_handler_is_captured(caplog):
     def handler(arguments: _SimpleArguments):
         raise BaseError(ErrorCode.NOT_FOUND, "resource missing")
 
@@ -151,16 +151,31 @@ def test_base_error_from_handler_is_captured():
     out = _run(rt, name, {"value": "x"})
     assert out.ok is False
     assert out.error["code"] == "NOT_FOUND"
+    assert [r for r in caplog.records if r.name == "lakegen.tool.runtime"] == []
 
 
-def test_unexpected_exception_wrapped_as_internal():
+def test_unexpected_exception_wrapped_as_internal(caplog):
+    configure_logging()
+    caplog.set_level(logging.WARNING, logger="lakegen.tool.runtime")
+    secret = "SECRET ARGUMENT"
+
     def handler(arguments: _SimpleArguments):
-        raise RuntimeError("something exploded")
+        inner = ValueError(f"echoed {secret}")
+        outer = RuntimeError(f"something exploded with {secret}")
+        outer.__cause__ = inner
+        raise outer
 
     rt, name = _make_runtime_with_tool(handler)
-    out = _run(rt, name, {"value": "x"})
+    out = _run(rt, name, {"value": secret})
     assert out.ok is False
     assert out.error["code"] == "INTERNAL"
+    records = [r for r in caplog.records if r.name == "lakegen.tool.runtime"]
+    assert len(records) == 1
+    assert records[0].levelno == logging.WARNING
+    assert records[0].exc_info is not None
+    assert name in records[0].getMessage()
+    assert secret not in caplog.text
+    assert "ValueError" in caplog.text
 
 
 def test_non_serializable_result_caught():

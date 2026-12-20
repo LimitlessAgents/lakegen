@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 import threading
 from collections.abc import Callable
 
@@ -17,6 +18,8 @@ from lakegen.session import (
     derive_session_name,
 )
 from lakegen.session.environment import Environment
+
+logger = logging.getLogger(__name__)
 
 
 class LocalRunAdapter:
@@ -89,7 +92,12 @@ class LocalRunAdapter:
         if name:
             try:
                 stored = self._manager.set_name_if_empty(session_id, name)
-            except Exception:  # noqa: BLE001
+            except Exception as error:
+                logger.warning(
+                    "Auto-naming failed for session %s; continuing unnamed.",
+                    session_id,
+                    exc_info=error,
+                )
                 stored = None
             if stored is not None and on_event is not None:
                 on_event(
