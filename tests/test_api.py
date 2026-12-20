@@ -472,7 +472,7 @@ def test_turn_sse_unexpected_error_returns_generic_error(
     assert "ValueError" in caplog.text
 
 
-def test_unexpected_server_error_logs_and_returns_500(
+def test_unexpected_server_error_returns_safe_500_without_app_log(
     client: TestClient, catalogs: MagicMock, caplog
 ) -> None:
     configure_logging()
@@ -488,13 +488,8 @@ def test_unexpected_server_error_logs_and_returns_500(
         "code": ErrorCode.INTERNAL.value,
         "message": "The service is temporarily unavailable.",
     }
-    records = [r for r in caplog.records if r.name == "lakegen.api.errors"]
-    assert len(records) == 1
-    assert records[0].levelno == logging.ERROR
-    assert records[0].exc_info is not None
-    assert "GET /v1/catalogs" in records[0].getMessage()
+    assert [r for r in caplog.records if r.name == "lakegen.api.errors"] == []
     assert secret not in caplog.text
-    assert "Traceback (most recent call last):" in caplog.text
 
 
 def test_local_run_adapter_create_and_turn() -> None:

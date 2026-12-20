@@ -5,9 +5,13 @@ from __future__ import annotations
 import importlib
 import logging
 import threading
+import time
+import urllib.error
+import urllib.request
 from dataclasses import replace
 from unittest.mock import MagicMock
 
+import uvicorn
 from fastapi.testclient import TestClient
 
 from lakegen import logging_config
@@ -68,6 +72,36 @@ def test_format_exception_without_messages_handles_context_chain() -> None:
     assert "ValueError" in rendered
     assert "RuntimeError" in rendered
     assert "another exception occurred" in rendered
+
+
+def test_format_exception_without_messages_walks_nested_groups() -> None:
+    secret = "secret-group-text"
+    try:
+        try:
+            raise ValueError(f"leaf {secret}")
+        except ValueError as leaf:
+            raise KeyError(f"middle {secret}") from leaf
+    except KeyError as middle:
+        inner_group = ExceptionGroup(
+            f"inner group {secret}",
+            [middle, TypeError(f"typed {secret}")],
+        )
+    outer_group = ExceptionGroup(
+        f"outer group {secret}",
+        [inner_group, RuntimeError(f"last {secret}")],
+    )
+
+    rendered = format_exception_without_messages(
+        (type(outer_group), outer_group, outer_group.__traceback__)
+    )
+
+    assert secret not in rendered
+    assert "ExceptionGroup" in rendered
+    assert "ValueError" in rendered
+    assert "KeyError" in rendered
+    assert "TypeError" in rendered
+    assert "RuntimeError" in rendered
+    assert "Traceback (most recent call last):" in rendered
 
 
 def _real_runner_client(router, *, agent_turn_repository=None):
@@ -260,7 +294,9 @@ def test_crashed_turn_save_failure_keeps_original_error_in_log_chain(
     assert "in stream" in caplog.text
 
 
-def test_catalog_db_failure_logs_once_at_http_boundary(caplog, monkeypatch) -> None:
+def test_catalog_db_failure_returns_safe_500_without_app_log(
+    caplog, monkeypatch
+) -> None:
     logging_config.configure_logging()
     caplog.set_level(logging.ERROR)
     secret = "SECRET DB FAILURE"
@@ -287,6 +323,7 @@ def test_catalog_db_failure_logs_once_at_http_boundary(caplog, monkeypatch) -> N
     res = client.get("/v1/catalogs")
 
     assert res.status_code == 500
+    assert secret not in res.text
     records = [
         record
         for record in caplog.records
@@ -296,13 +333,52 @@ def test_catalog_db_failure_logs_once_at_http_boundary(caplog, monkeypatch) -> N
             "lakegen.api.errors",
         }
     ]
-    assert len(records) == 1
-    assert records[0].name == "lakegen.api.errors"
-    assert records[0].levelno == logging.ERROR
-    assert records[0].exc_info is not None
-    assert "GET /v1/catalogs" in records[0].getMessage()
+    assert records == []
     assert secret not in caplog.text
-    assert "RuntimeError" in caplog.text
+
+
+def test_http_failure_logs_once_with_real_uvicorn_server(capfd) -> None:
+    secret = "SECRET SERVER FAILURE"
+    catalogs = MagicMock()
+    catalogs.list.side_effect = RuntimeError(f"database unavailable: {secret}")
+    app = create_app(
+        authenticator=LocalAuth(),
+        agent_runner=MagicMock(),
+        catalogs_service=catalogs,
+        cors_origins=[],
+        max_in_flight_turns=1,
+    )
+    config = uvicorn.Config(
+        app,
+        host="127.0.0.1",
+        port=0,
+        lifespan="off",
+        access_log=False,
+    )
+    logging_config.configure_logging()
+    server = uvicorn.Server(config)
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+    try:
+        deadline = time.monotonic() + 5
+        while not server.started:
+            assert time.monotonic() < deadline
+            time.sleep(0.01)
+        port = server.servers[0].sockets[0].getsockname()[1]
+        try:
+            urllib.request.urlopen(f"http://127.0.0.1:{port}/v1/catalogs")
+        except urllib.error.HTTPError as error:
+            assert error.code == 500
+    finally:
+        server.should_exit = True
+        thread.join(timeout=5)
+
+    output = "".join(capfd.readouterr())
+    assert "Unhandled error while processing" not in output
+    assert output.count("Exception in ASGI application") == 1
+    assert output.count("Traceback (most recent call last):") == 1
+    assert "RuntimeError" in output
+    assert secret not in output
 
 
 def test_configure_logging_is_idempotent_and_reads_level_env(

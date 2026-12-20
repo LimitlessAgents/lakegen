@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import logging
 from http import HTTPStatus
 
 from fastapi import FastAPI, Request
@@ -13,8 +12,6 @@ from starlette.exceptions import HTTPException
 from lakegen.api.schema import ErrorBody
 from lakegen.core.error.base import BaseError
 from lakegen.core.error.code import ErrorCode
-
-logger = logging.getLogger(__name__)
 
 _STATUS_BY_CODE: dict[ErrorCode, int] = {
     ErrorCode.INVALID_ARGUMENT: 400,
@@ -102,14 +99,8 @@ def register_exception_handlers(app: FastAPI) -> None:
 
     @app.exception_handler(Exception)
     async def unexpected_error_handler(
-        request: Request, exc: Exception
+        _request: Request, _exc: Exception
     ) -> JSONResponse:
-        logger.error(
-            "Unhandled error while processing %s %s.",
-            request.method,
-            request.url.path,
-            exc_info=exc,
-        )
         return error_response(
             ErrorCode.INTERNAL,
             "The service is temporarily unavailable.",
