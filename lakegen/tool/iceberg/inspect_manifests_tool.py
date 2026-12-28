@@ -11,11 +11,14 @@ _DESCRIPTION = (
     "Returns current manifest files for a table (path, length, file counts, "
     "partition summaries). "
     "Use to inspect manifest-level layout and compaction state. "
+    "Use offset/limit to page through results."
 )
 
 
 def inspect_manifests(arguments: InspectTableArguments, catalog):
-    return catalog.inspect_manifests(arguments.table, limit=arguments.limit)
+    return catalog.inspect_manifests(
+        arguments.table, offset=arguments.offset, limit=arguments.limit
+    )
 
 
 registry.register(

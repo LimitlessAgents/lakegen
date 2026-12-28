@@ -14,6 +14,7 @@ from __future__ import annotations
 import logging
 from typing import Any
 
+from lakegen.core.catalog.serialize import format_timestamp_ms
 from lakegen.tool.iceberg.model import ColumnLineageArguments
 from lakegen.tool.registry import registry
 
@@ -114,7 +115,7 @@ def _schema_history(table_name: str, catalog) -> dict[str, Any]:
     The current metadata retains every schema version. The metadata log is
     walked newest-first so an unreadable old file only truncates the oldest tail.
     """
-    metadata = catalog.get_table_metadata(table_name)
+    metadata = catalog.get_raw_table_metadata(table_name)
     schemas = {
         _pick(schema, "schema-id", "schema_id"): _flatten_schema(schema)
         for schema in _pick(metadata, "schemas", default=[]) or []
@@ -301,7 +302,7 @@ def inspect_column_lineage(
             changes=[
                 {
                     **change,
-                    "metadata_timestamp": newer["timestamp"],
+                    "metadata_timestamp": format_timestamp_ms(newer["timestamp"]),
                     "schema_id_from": older["schema_id"],
                     "schema_id_to": newer["schema_id"],
                     "snapshot_id": newer["snapshot_id"],

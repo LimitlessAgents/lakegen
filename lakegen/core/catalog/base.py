@@ -6,6 +6,7 @@ backend-specific objects; the conversion is the implementation's responsibility.
 """
 
 from abc import ABC, abstractmethod
+from collections.abc import Iterator
 from typing import Any, Self
 
 
@@ -34,33 +35,34 @@ class BaseCatalog(ABC):
         ...
 
     @abstractmethod
-    def list_namespaces(self) -> list[str]:
-        """Return all namespace names as dotted strings (e.g. ``"sales.q1"``)."""
+    def list_namespaces(
+        self,
+        *,
+        offset: int = 0,
+        limit: int = 100,
+    ) -> dict[str, Any]:
+        """Return one page of dotted namespace names."""
         ...
 
     @abstractmethod
-    def list_tables(self, namespace: str) -> list[str]:
-        """Return table names in a namespace as dotted strings."""
+    def list_tables(
+        self,
+        namespace: str,
+        *,
+        offset: int = 0,
+        limit: int = 100,
+    ) -> dict[str, Any]:
+        """Return one page of dotted table names in a namespace."""
         ...
 
     @abstractmethod
     def get_table_metadata(self, table_name: str) -> dict[str, Any]:
-        """Return table metadata as a plain dict (name, location, schema)."""
+        """Return compact current table metadata for tools."""
         ...
 
     @abstractmethod
-    def inspect_snapshots(self, table_name: str) -> list[dict[str, Any]]:
-        """Return snapshot history rows for a table."""
-        ...
-
-    @abstractmethod
-    def inspect_partitions(
-        self,
-        table_name: str,
-        *,
-        snapshot_id: int | None = None,
-    ) -> list[dict[str, Any]]:
-        """Return raw partition rows for a table snapshot."""
+    def get_raw_table_metadata(self, table_name: str) -> dict[str, Any]:
+        """Return the full Iceberg metadata document for internal analysis."""
         ...
 
     @abstractmethod
@@ -73,23 +75,24 @@ class BaseCatalog(ABC):
         ...
 
     @abstractmethod
-    def inspect_history(
+    def scan_files(
         self,
         table_name: str,
         *,
-        limit: int | None = None,
-    ) -> dict[str, Any]:
-        """Return snapshot ancestry history rows for a table."""
+        snapshot_id: int | None = None,
+    ) -> Iterator[dict[str, Any]]:
+        """Yield lightweight live-file rows lazily for a snapshot."""
         ...
 
     @abstractmethod
-    def inspect_refs(
+    def inspect_snapshots(
         self,
         table_name: str,
         *,
-        limit: int | None = None,
+        offset: int = 0,
+        limit: int = 100,
     ) -> dict[str, Any]:
-        """Return branch and tag references for a table."""
+        """Return one page of snapshot rows enriched with current-history fields."""
         ...
 
     @abstractmethod
@@ -98,19 +101,11 @@ class BaseCatalog(ABC):
         table_name: str,
         *,
         snapshot_id: int | None = None,
-    ) -> list[dict[str, Any]]:
-        """Return all raw data file rows for a table snapshot."""
-        ...
-
-    @abstractmethod
-    def inspect_entries(
-        self,
-        table_name: str,
-        *,
-        snapshot_id: int | None = None,
-        limit: int | None = None,
+        include_deleted: bool = False,
+        offset: int = 0,
+        limit: int = 100,
     ) -> dict[str, Any]:
-        """Return manifest entry rows for a table snapshot."""
+        """Return one page of manifest entry rows for a table snapshot."""
         ...
 
     @abstractmethod
@@ -118,17 +113,8 @@ class BaseCatalog(ABC):
         self,
         table_name: str,
         *,
-        limit: int | None = None,
+        offset: int = 0,
+        limit: int = 100,
     ) -> dict[str, Any]:
-        """Return manifest file rows for a table."""
-        ...
-
-    @abstractmethod
-    def inspect_metadata_log(
-        self,
-        table_name: str,
-        *,
-        limit: int | None = None,
-    ) -> dict[str, Any]:
-        """Return metadata log entry rows for a table."""
+        """Return one page of manifest file rows for a table."""
         ...

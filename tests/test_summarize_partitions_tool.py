@@ -62,7 +62,7 @@ def _row(
     size: int,
     *,
     spec_id: int = 1,
-    updated_at: str = "2024-01-02T00:00:00+00:00",
+    updated_at: str = "2024-01-02T00:00:00+00:00 (UTC)",
 ) -> dict:
     return {
         "partition": {"day": day},
@@ -83,12 +83,21 @@ class FakeCatalog:
         self.inspected_snapshots = []
         self.read_files = []
 
-    def get_table_metadata(self, table_name):
+    def get_raw_table_metadata(self, table_name):
         return self.metadata
 
-    def inspect_partitions(self, table_name, *, snapshot_id=None):
+    def scan_files(self, table_name, *, snapshot_id=None):
         self.inspected_snapshots.append(snapshot_id)
-        return self.rows
+        for row in self.rows:
+            yield {
+                "content": 0,
+                "partition": row.get("partition") or {},
+                "spec_id": row.get("spec_id"),
+                "record_count": row.get("record_count", 0),
+                "file_size_in_bytes": row.get("total_data_file_size_in_bytes", 0),
+                "last_updated_at": row.get("last_updated_at"),
+                "last_updated_snapshot_id": row.get("last_updated_snapshot_id"),
+            }
 
     def read_metadata_file(self, table_name, metadata_file):
         self.read_files.append(metadata_file)
@@ -105,7 +114,7 @@ def test_summarize_partitions_aggregates_rows_and_specs():
     catalog = FakeCatalog(
         _metadata(),
         [
-            _row("2024-01-01", 1024, updated_at="2024-01-01T00:00:00+00:00"),
+            _row("2024-01-01", 1024, updated_at="2024-01-01T00:00:00+00:00 (UTC)"),
             _row("2024-01-02", 2048),
         ],
     )
@@ -133,7 +142,9 @@ def test_summarize_partitions_aggregates_rows_and_specs():
     assert result["summary"]["partition_count"] == 2
     assert result["summary"]["data_size_bytes"] == 3072
     assert result["data_by_spec"][0]["data_size_bytes"] == 3072
-    assert result["data_by_spec"][0]["oldest_data_at"] == ("2024-01-01T00:00:00+00:00")
+    assert result["data_by_spec"][0]["oldest_data_at"] == (
+        "2024-01-01T00:00:00+00:00 (UTC)"
+    )
     assert [row["partition_key"] for row in result["partitions"]["rows"]] == [
         "day=2024-01-02",
         "day=2024-01-01",
@@ -176,6 +187,43 @@ def test_summarize_partitions_compares_decimal_bounds_numerically():
     observed = result["partitioning"]["specs"][0]["observed"][0]
     assert observed["min"] == "2.00"
     assert observed["max"] == "10.00"
+
+
+def test_summarize_partitions_keeps_colliding_partition_strings_separate():
+    metadata = _metadata(specs=[_spec(1, [_field(1000, "a"), _field(1001, "b")])])
+    catalog = FakeCatalog(
+        metadata,
+        [
+            {
+                "partition": {"a": "x/b=y", "b": "z"},
+                "spec_id": 1,
+                "record_count": 10,
+                "file_count": 1,
+                "total_data_file_size_in_bytes": 1024,
+            },
+            {
+                "partition": {"a": "x", "b": "y/b=z"},
+                "spec_id": 1,
+                "record_count": 20,
+                "file_count": 1,
+                "total_data_file_size_in_bytes": 2048,
+            },
+        ],
+    )
+
+    result = summarize_partitions(
+        _arguments(include_spec_history=False),
+        catalog,
+    )
+
+    assert result["summary"]["partition_count"] == 2
+    rows = result["partitions"]["rows"]
+    assert {row["partition_key"] for row in rows} == {
+        "a=x%2Fb%3Dy/b=z",
+        "a=x/b=y%2Fb%3Dz",
+    }
+    assert sum(row["file_count"] for row in rows) == 2
+    assert result["summary"]["data_size_bytes"] == 3072
 
 
 def test_summarize_partitions_filters_spec_and_pages_rows():
@@ -238,7 +286,9 @@ def test_summarize_partitions_includes_spec_history():
     assert result["spec_history"]["changes"][0]["snapshot_attribution"] == (
         "metadata_only"
     )
-    assert result["partitioning"]["active_spec_since"] == ("1970-01-01T00:00:02+00:00")
+    assert result["partitioning"]["active_spec_since"] == (
+        "1970-01-01T00:00:02+00:00 (UTC)"
+    )
 
 
 def test_summarize_partitions_passes_historical_snapshot():

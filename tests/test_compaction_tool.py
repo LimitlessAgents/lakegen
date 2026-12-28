@@ -8,22 +8,19 @@ _MB = 1024 * 1024
 
 def _metadata() -> dict:
     return {
-        "format-version": 2,
+        "format_version": 2,
         "properties": {},
-        "default-spec-id": 1,
-        "partition-specs": [
-            {
-                "spec-id": 1,
-                "fields": [
-                    {
-                        "source-id": 1,
-                        "field-id": 1000,
-                        "transform": "identity",
-                        "name": "day",
-                    }
-                ],
-            }
-        ],
+        "partition_spec": {
+            "spec_id": 1,
+            "fields": [
+                {
+                    "source_id": 1,
+                    "field_id": 1000,
+                    "transform": "identity",
+                    "name": "day",
+                }
+            ],
+        },
     }
 
 
@@ -34,8 +31,8 @@ class FakeCatalog:
     def get_table_metadata(self, table_name):
         return _metadata()
 
-    def inspect_files(self, table_name):
-        return self.files
+    def scan_files(self, table_name):
+        yield from self.files
 
 
 def _data_file(partition: dict, size_bytes: int) -> dict:
@@ -95,5 +92,31 @@ def test_compaction_counts_delete_files():
 
     analysis = result["partitions"]["day=2024-01-01"]
     assert analysis["position_delete_files"] == 11
+    assert analysis["total_delete_files"] == 11
+    assert analysis["needs_compaction"] is True
+
+
+def test_compaction_counts_v3_deletion_vectors_as_puffin_files():
+    partition = {"day": "2024-01-01"}
+    files = [_data_file(partition, 200 * _MB)] + [
+        {
+            "content": 1,
+            "file_format": "puffin",
+            "partition": partition,
+            "record_count": 100,
+            "file_size_in_bytes": 1024,
+        }
+        for _ in range(11)
+    ]
+    catalog = FakeCatalog(files)
+
+    result = is_compaction_needed(
+        CatalogTableArguments(name="prod", table="sales.orders"),
+        catalog,
+    )
+
+    analysis = result["partitions"]["day=2024-01-01"]
+    assert analysis["deletion_vector_files"] == 11
+    assert analysis["position_delete_files"] == 0
     assert analysis["total_delete_files"] == 11
     assert analysis["needs_compaction"] is True

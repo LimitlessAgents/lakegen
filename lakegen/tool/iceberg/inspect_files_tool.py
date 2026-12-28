@@ -1,27 +1,30 @@
-"""``inspect_files`` tool: list data files in a table snapshot.
+"""``inspect_files`` tool: list manifest entries with file payloads.
 
 Importing this module registers the tool as a side effect. ``_DESCRIPTION`` is
 shown to the agent, so it is written as guidance for when/how to call the tool.
 """
 
-from lakegen.core.catalog.serialize import limit_inspect_rows
 from lakegen.tool.iceberg.model import TimeTravelInspectArguments
 from lakegen.tool.registry import registry
 
 _DESCRIPTION = (
-    "Returns data files for a table snapshot (file_path, format, record counts, "
-    "sizes, column metrics). "
-    "Use for file-level inspection or small-file analysis. "
-    "Optionally pass snapshot_id to inspect files at a historical snapshot. "
+    "Returns manifest entries for a table snapshot, including data and delete "
+    "files, entry metadata (status, snapshot ID, sequence numbers), flat file "
+    "fields, and readable column metrics. Deleted entries are hidden unless "
+    "include_deleted=true. Use for file-level inspection, small-file analysis, "
+    "or manifest debugging. Optionally pass snapshot_id for a historical view. "
+    "Use offset/limit to page through results."
 )
 
 
 def inspect_files(arguments: TimeTravelInspectArguments, catalog):
-    rows = catalog.inspect_files(
+    return catalog.inspect_files(
         arguments.table,
         snapshot_id=arguments.snapshot_id,
+        include_deleted=arguments.include_deleted,
+        offset=arguments.offset,
+        limit=arguments.limit,
     )
-    return limit_inspect_rows(rows, arguments.limit)
 
 
 registry.register(

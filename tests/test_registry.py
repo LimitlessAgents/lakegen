@@ -135,16 +135,17 @@ def test_discovery_registers_catalog_tools():
     assert "list_catalogs" not in names
     assert "list_namespaces" in names
     assert "list_tables" in names
-    assert "describe_table" in names
+    assert "get_table_metadata" in names
     assert "inspect_snapshots" in names
     assert "summarize_partitions" in names
-    assert "inspect_history" in names
-    assert "inspect_refs" in names
     assert "inspect_files" in names
-    assert "inspect_entries" in names
+    assert "inspect_entries" not in names
     assert "inspect_manifests" in names
-    assert "inspect_metadata_log" in names
+    assert "describe_table" not in names
+    assert "inspect_history" not in names
+    assert "inspect_refs" not in names
+    assert "inspect_metadata_log" not in names
 
     # Agent schemas must not expose catalog name — session injects it.
-    describe = registry.get_tool_definition("describe_table")
-    assert "name" not in describe.arguments.get("properties", {})
+    metadata = registry.get_tool_definition("get_table_metadata")
+    assert "name" not in metadata.arguments.get("properties", {})

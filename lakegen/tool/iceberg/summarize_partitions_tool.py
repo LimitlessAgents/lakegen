@@ -6,13 +6,14 @@ All aggregation and metadata-log interpretation happens here; the catalog only
 fetches raw PyIceberg data.
 """
 
-from datetime import UTC, datetime
 from decimal import Decimal, InvalidOperation
 from itertools import pairwise
 from typing import Any
+from urllib.parse import quote_plus
 
 from pydantic import Field
 
+from lakegen.core.catalog.serialize import format_timestamp_ms
 from lakegen.core.error.base import BaseError
 from lakegen.core.error.code import ErrorCode
 from lakegen.tool.iceberg.model import CatalogTableArguments
@@ -71,7 +72,7 @@ def _pick(mapping: dict[str, Any], *keys: str, default=None):
 def _timestamp_iso(timestamp_ms: int | None) -> str | None:
     if timestamp_ms is None:
         return None
-    return datetime.fromtimestamp(timestamp_ms / 1000, tz=UTC).isoformat()
+    return format_timestamp_ms(timestamp_ms)
 
 
 def _spec_definition(spec: dict[str, Any]) -> dict[str, Any]:
@@ -277,10 +278,13 @@ def _resolve_snapshot(
 
 
 def _partition_key(partition: dict[str, Any] | None) -> str:
-    """Return a stable, readable key for partition values."""
+    """Return an unambiguous key for partition values."""
     if not partition:
         return "unpartitioned"
-    return "/".join(f"{key}={value}" for key, value in sorted(partition.items()))
+    return "/".join(
+        f"{quote_plus(str(key), safe='')}={quote_plus(str(value), safe='')}"
+        for key, value in sorted(partition.items())
+    )
 
 
 def _partition_totals(rows: list[dict[str, Any]]) -> dict[str, int]:
@@ -356,7 +360,7 @@ def summarize_partitions(
     catalog,
 ) -> dict[str, Any]:
     table_name = arguments.table
-    metadata = catalog.get_table_metadata(table_name)
+    metadata = catalog.get_raw_table_metadata(table_name)
     active_spec_id = _pick(metadata, "default-spec-id", "default_spec_id")
     specs = _serialize_specs(metadata, active_spec_id)
     active_spec = next(
@@ -385,44 +389,66 @@ def summarize_partitions(
     current_snapshot_id = _pick(metadata, "current-snapshot-id", "current_snapshot_id")
     rows: list[dict[str, Any]] = []
     if snapshot is not None:
-        for item in catalog.inspect_partitions(
-            table_name,
-            snapshot_id=snapshot_id,
-        ):
-            # Unpartitioned tables have no partition/spec columns.
+        snapshot_timestamp = _timestamp_iso(
+            _pick(snapshot, "timestamp-ms", "timestamp_ms")
+        )
+        aggregated: dict[tuple[Any, str], dict[str, Any]] = {}
+        for item in catalog.scan_files(table_name, snapshot_id=snapshot_id):
             partition = item.get("partition") or {}
-            spec_id = item.get("spec_id", active_spec_id)
-            position_files = item.get("position_delete_file_count") or 0
-            equality_files = item.get("equality_delete_file_count") or 0
-            rows.append(
-                {
+            spec_id = item.get("spec_id")
+            if spec_id is None:
+                spec_id = active_spec_id
+            partition_key = _partition_key(partition)
+            row = aggregated.get((spec_id, partition_key))
+            if row is None:
+                row = {
                     "spec_id": spec_id,
                     "partition": partition,
-                    "partition_key": _partition_key(partition),
-                    "record_count": item.get("record_count") or 0,
-                    "file_count": item.get("file_count") or 0,
-                    "data_size_bytes": item.get("total_data_file_size_in_bytes") or 0,
-                    "position_delete_file_count": position_files,
-                    "position_delete_record_count": item.get(
-                        "position_delete_record_count"
-                    )
-                    or 0,
-                    "equality_delete_file_count": equality_files,
-                    "equality_delete_record_count": item.get(
-                        "equality_delete_record_count"
-                    )
-                    or 0,
-                    "delete_file_count": position_files + equality_files,
-                    "delete_record_count": (
-                        item.get("position_delete_record_count") or 0
-                    )
-                    + (item.get("equality_delete_record_count") or 0),
-                    "last_updated_at": item.get("last_updated_at")
-                    or _timestamp_iso(_pick(snapshot, "timestamp-ms", "timestamp_ms")),
-                    "last_updated_snapshot_id": item.get("last_updated_snapshot_id")
-                    or snapshot_id,
+                    "partition_key": partition_key,
+                    "record_count": 0,
+                    "file_count": 0,
+                    "data_size_bytes": 0,
+                    "position_delete_file_count": 0,
+                    "position_delete_record_count": 0,
+                    "equality_delete_file_count": 0,
+                    "equality_delete_record_count": 0,
+                    "delete_file_count": 0,
+                    "delete_record_count": 0,
+                    "last_updated_at": None,
+                    "last_updated_snapshot_id": None,
                 }
+                aggregated[(spec_id, partition_key)] = row
+            content = item.get("content")
+            records = item.get("record_count") or 0
+            if content == 0:
+                row["record_count"] += records
+                row["file_count"] += 1
+                row["data_size_bytes"] += item.get("file_size_in_bytes") or 0
+            elif content == 1:
+                row["position_delete_file_count"] += 1
+                row["position_delete_record_count"] += records
+            elif content == 2:
+                row["equality_delete_file_count"] += 1
+                row["equality_delete_record_count"] += records
+            last_updated_at = item.get("last_updated_at")
+            if last_updated_at and (
+                row["last_updated_at"] is None
+                or last_updated_at > row["last_updated_at"]
+            ):
+                row["last_updated_at"] = last_updated_at
+                row["last_updated_snapshot_id"] = item.get("last_updated_snapshot_id")
+        rows = list(aggregated.values())
+        for row in rows:
+            row["delete_file_count"] = (
+                row["position_delete_file_count"] + row["equality_delete_file_count"]
             )
+            row["delete_record_count"] = (
+                row["position_delete_record_count"]
+                + row["equality_delete_record_count"]
+            )
+            if row["last_updated_at"] is None:
+                row["last_updated_at"] = snapshot_timestamp
+                row["last_updated_snapshot_id"] = snapshot_id
 
     if arguments.spec_id is not None:
         rows = [row for row in rows if row["spec_id"] == arguments.spec_id]
