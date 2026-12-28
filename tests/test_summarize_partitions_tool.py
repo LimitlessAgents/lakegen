@@ -189,6 +189,43 @@ def test_summarize_partitions_compares_decimal_bounds_numerically():
     assert observed["max"] == "10.00"
 
 
+def test_summarize_partitions_keeps_colliding_partition_strings_separate():
+    metadata = _metadata(specs=[_spec(1, [_field(1000, "a"), _field(1001, "b")])])
+    catalog = FakeCatalog(
+        metadata,
+        [
+            {
+                "partition": {"a": "x/b=y", "b": "z"},
+                "spec_id": 1,
+                "record_count": 10,
+                "file_count": 1,
+                "total_data_file_size_in_bytes": 1024,
+            },
+            {
+                "partition": {"a": "x", "b": "y/b=z"},
+                "spec_id": 1,
+                "record_count": 20,
+                "file_count": 1,
+                "total_data_file_size_in_bytes": 2048,
+            },
+        ],
+    )
+
+    result = summarize_partitions(
+        _arguments(include_spec_history=False),
+        catalog,
+    )
+
+    assert result["summary"]["partition_count"] == 2
+    rows = result["partitions"]["rows"]
+    assert {row["partition_key"] for row in rows} == {
+        "a=x%2Fb%3Dy/b=z",
+        "a=x/b=y%2Fb%3Dz",
+    }
+    assert sum(row["file_count"] for row in rows) == 2
+    assert result["summary"]["data_size_bytes"] == 3072
+
+
 def test_summarize_partitions_filters_spec_and_pages_rows():
     catalog = FakeCatalog(
         _metadata(),

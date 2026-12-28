@@ -23,10 +23,7 @@ def test_json_safe_formats_timestamps_with_utc_suffix():
     )
     assert rows == {
         "committed_at": "2024-03-15T15:01:25 (UTC)",
-        "offset_at": (
-            "2024-03-15T17:01:25+02:00 "
-            "(UTC: 2024-03-15T15:01:25Z)"
-        ),
+        "offset_at": ("2024-03-15T17:01:25+02:00 (UTC: 2024-03-15T15:01:25Z)"),
         "dt_day": "2021-02-01",
         "summary": {"added-records": "3"},
     }
@@ -62,9 +59,7 @@ def test_take_page_last_page():
 
 
 def test_page_result_shape():
-    assert page_result(
-        [{"id": 1}], offset=0, limit=1, has_more=True
-    ) == {
+    assert page_result([{"id": 1}], offset=0, limit=1, has_more=True) == {
         "rows": [{"id": 1}],
         "offset": 0,
         "limit": 1,

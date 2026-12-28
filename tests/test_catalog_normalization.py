@@ -1,16 +1,30 @@
 """Tests for IcebergCatalog output normalization, paging, and streaming."""
 
 import json
+from datetime import datetime
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
 from pyiceberg.conversions import to_bytes
-from pyiceberg.manifest import DataFileContent, ManifestContent, ManifestEntryStatus
+from pyiceberg.manifest import (
+    DataFile,
+    DataFileContent,
+    ManifestContent,
+    ManifestEntry,
+    ManifestEntryStatus,
+)
 from pyiceberg.partitioning import PartitionField, PartitionSpec
 from pyiceberg.schema import Schema
-from pyiceberg.transforms import IdentityTransform
-from pyiceberg.types import LongType, NestedField, StringType
+from pyiceberg.transforms import DayTransform, IdentityTransform
+from pyiceberg.types import (
+    DateType,
+    LongType,
+    NestedField,
+    StringType,
+    TimestampType,
+)
+from pyiceberg.utils.datetime import datetime_to_micros
 
 from lakegen.core.catalog.iceberg import IcebergCatalog
 from lakegen.core.error.base import BaseError
@@ -327,13 +341,14 @@ def _entry(
     snapshot_id=5,
     status=ManifestEntryStatus.ADDED,
     spec_id=0,
+    partition=("2024-01-01",),
 ):
     data_file = SimpleNamespace(
         content=content,
         file_path=path,
         file_format="PARQUET",
         spec_id=spec_id,
-        partition=("2024-01-01",),
+        partition=partition,
         record_count=5,
         file_size_in_bytes=1024,
         column_sizes={1: 100},
@@ -356,12 +371,12 @@ def _entry(
     )
 
 
-def _table_for_files(manifests):
-    schema = Schema(
+def _table_for_files(manifests, *, schema=None, spec=None):
+    schema = schema or Schema(
         NestedField(1, "id", LongType(), required=False),
         NestedField(2, "day", StringType(), required=False),
     )
-    spec = PartitionSpec(
+    spec = spec or PartitionSpec(
         PartitionField(
             source_id=2,
             field_id=1000,
@@ -445,9 +460,7 @@ def test_inspect_files_pages_live_entries_with_metrics():
     assert manifests[2].fetch_manifest_entry.call_count == 0
     assert snapshot.manifests.call_count == 1
     assert snapshot.manifests.call_args.args == (table.io,)
-    manifests[0].fetch_manifest_entry.assert_called_with(
-        table.io, discard_deleted=True
-    )
+    manifests[0].fetch_manifest_entry.assert_called_with(table.io, discard_deleted=True)
 
 
 def test_inspect_files_include_deleted_pages_with_time_travel():
@@ -484,17 +497,87 @@ def test_inspect_files_include_deleted_pages_with_time_travel():
     )
 
 
+def test_partition_values_are_converted_using_field_types():
+    cat = _make_catalog()
+    schema = Schema(
+        NestedField(1, "id", LongType(), required=False),
+        NestedField(2, "event_date", DateType(), required=False),
+        NestedField(3, "ts", TimestampType(), required=False),
+    )
+    spec = PartitionSpec(
+        PartitionField(
+            source_id=2,
+            field_id=1000,
+            transform=IdentityTransform(),
+            name="event_date",
+        ),
+        PartitionField(
+            source_id=3,
+            field_id=1001,
+            transform=DayTransform(),
+            name="day",
+        ),
+        PartitionField(
+            source_id=3,
+            field_id=1002,
+            transform=IdentityTransform(),
+            name="ts",
+        ),
+    )
+    micros = datetime_to_micros(datetime(2024, 1, 1, 12, 34, 56))
+    entry = _entry(
+        "s3://f/1",
+        partition=(19723, 19723, micros),
+    )
+    manifests = [_manifest(path="s3://m/1.avro", entries=[entry])]
+    table, _, _ = _table_for_files(manifests, schema=schema, spec=spec)
+    cat.catalog.load_table.return_value = table
+
+    row = _page_rows(cat.inspect_files("sales.orders"))[0]
+
+    assert row["partition"] == {
+        "event_date": "2024-01-01",
+        "day": "2024-01-01",
+        "ts": "2024-01-01T12:34:56",
+    }
+    scanned = next(cat.scan_files("sales.orders"))
+    assert scanned["partition"] == row["partition"]
+
+
 def test_inspect_files_exposes_v3_deletion_vector_fields():
     cat = _make_catalog()
-    entry = _entry(
-        "s3://f/dv.puffin",
+    data_file = DataFile.from_args(
+        _table_format_version=3,
         content=DataFileContent.POSITION_DELETES,
+        file_path="s3://f/dv.puffin",
+        file_format="PUFFIN",
+        partition=("2024-01-01",),
+        record_count=5,
+        file_size_in_bytes=1024,
+        column_sizes={1: 100},
+        value_counts={1: 5},
+        null_value_counts={1: 0},
+        nan_value_counts={1: 0},
+        lower_bounds={1: to_bytes(LongType(), 42)},
+        upper_bounds={},
+        key_metadata=None,
+        split_offsets=[0],
+        equality_ids=None,
+        sort_order_id=None,
+        first_row_id=10,
+        referenced_data_file="s3://f/data.parquet",
+        content_offset=4,
+        content_size_in_bytes=64,
     )
-    entry.data_file.file_format = "PUFFIN"
-    entry.data_file.referenced_data_file = "s3://f/data.parquet"
-    entry.data_file.content_offset = 4
-    entry.data_file.content_size_in_bytes = 64
-    entry.data_file.first_row_id = 10
+    data_file.spec_id = 0
+    entry = ManifestEntry.from_args(
+        _table_format_version=3,
+        status=ManifestEntryStatus.ADDED,
+        snapshot_id=5,
+        sequence_number=3,
+        file_sequence_number=4,
+        data_file=data_file,
+    )
     manifests = [_manifest(path="s3://m/1.avro", entries=[entry])]
     table, _, _ = _table_for_files(manifests)
     cat.catalog.load_table.return_value = table
@@ -503,10 +586,10 @@ def test_inspect_files_exposes_v3_deletion_vector_fields():
 
     assert row["content"] == 1
     assert row["file_format"] == "PUFFIN"
+    assert row["first_row_id"] == 10
     assert row["referenced_data_file"] == "s3://f/data.parquet"
     assert row["content_offset"] == 4
     assert row["content_size_in_bytes"] == 64
-    assert row["first_row_id"] == 10
 
 
 def test_inspect_files_without_current_snapshot_returns_empty_page():

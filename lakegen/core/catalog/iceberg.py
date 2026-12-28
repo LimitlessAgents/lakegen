@@ -84,9 +84,7 @@ class IcebergCatalog(BaseCatalog):
     ) -> dict[str, Any]:
         """Return one page of table names as dotted strings."""
         try:
-            rows = [
-                ".".join(t) for t in self.catalog.list_tables(namespace=namespace)
-            ]
+            rows = [".".join(t) for t in self.catalog.list_tables(namespace=namespace)]
             page, has_more = take_page(rows, offset, limit)
             return page_result(page, offset=offset, limit=limit, has_more=has_more)
         except Exception as e:
@@ -128,9 +126,7 @@ class IcebergCatalog(BaseCatalog):
         try:
             table = self.catalog.load_table(table_name)
             meta = self._metadata_dict(table)
-            default_spec_id = self._pick(
-                meta, "default-spec-id", "default_spec_id"
-            )
+            default_spec_id = self._pick(meta, "default-spec-id", "default_spec_id")
             specs = self._pick(meta, "partition-specs", "partition_specs") or []
             active_spec = next(
                 (
@@ -146,22 +142,16 @@ class IcebergCatalog(BaseCatalog):
                     "spec_id": default_spec_id,
                     "fields": [
                         {
-                            "field_id": self._pick(
-                                field, "field-id", "field_id"
-                            ),
+                            "field_id": self._pick(field, "field-id", "field_id"),
                             "name": self._pick(field, "name"),
                             "transform": str(self._pick(field, "transform")),
-                            "source_id": self._pick(
-                                field, "source-id", "source_id"
-                            ),
+                            "source_id": self._pick(field, "source-id", "source_id"),
                         }
                         for field in self._pick(active_spec, "fields") or []
                     ],
                 }
 
-            last_updated_ms = self._pick(
-                meta, "last-updated-ms", "last_updated_ms"
-            )
+            last_updated_ms = self._pick(meta, "last-updated-ms", "last_updated_ms")
             properties = self._pick(meta, "properties")
             if not isinstance(properties, dict):
                 raw_properties = getattr(table, "properties", None)
@@ -176,9 +166,7 @@ class IcebergCatalog(BaseCatalog):
             result: dict[str, Any] = {
                 "name": name,
                 "location": table.location(),
-                "format_version": self._pick(
-                    meta, "format-version", "format_version"
-                ),
+                "format_version": self._pick(meta, "format-version", "format_version"),
                 "table_uuid": self._pick(meta, "table-uuid", "table_uuid"),
                 "last_updated_at": (
                     format_timestamp_ms(last_updated_ms)
@@ -193,8 +181,7 @@ class IcebergCatalog(BaseCatalog):
                 ),
                 "default_spec_id": default_spec_id,
                 "schema": {
-                    field.name: str(field.field_type)
-                    for field in table.schema().fields
+                    field.name: str(field.field_type) for field in table.schema().fields
                 },
                 "partition_spec": partition_spec,
                 "properties": json_safe(properties),
@@ -284,23 +271,17 @@ class IcebergCatalog(BaseCatalog):
                             ),
                             "snapshot_id": snapshot.snapshot_id,
                             "parent_id": snapshot.parent_snapshot_id,
-                            "operation": (
-                                summary.operation.value if summary else None
-                            ),
+                            "operation": (summary.operation.value if summary else None),
                             "manifest_list": snapshot.manifest_list,
                             "summary": (
                                 summary.additional_properties if summary else None
                             ),
                             "made_current_at": (
-                                format_timestamp_ms(
-                                    made_current[snapshot.snapshot_id]
-                                )
+                                format_timestamp_ms(made_current[snapshot.snapshot_id])
                                 if snapshot.snapshot_id in made_current
                                 else None
                             ),
-                            "is_current_ancestor": (
-                                snapshot.snapshot_id in ancestors
-                            ),
+                            "is_current_ancestor": (snapshot.snapshot_id in ancestors),
                         }
                     )
                 )
@@ -312,10 +293,33 @@ class IcebergCatalog(BaseCatalog):
             ) from e
 
     @staticmethod
-    def _partition_dict(table: Any, spec_id: int, partition: Any) -> dict[str, Any]:
+    def _partition_value(field_type: Any, value: Any) -> Any:
+        if value is None:
+            return None
+        from pyiceberg.conversions import to_json
+        from pyiceberg.types import (
+            DateType,
+            TimestampType,
+            TimestamptzType,
+            TimeType,
+        )
+
+        if isinstance(
+            field_type,
+            (DateType, TimeType, TimestampType, TimestamptzType),
+        ):
+            return to_json(field_type, value)
+        return value
+
+    @classmethod
+    def _partition_dict(
+        cls, table: Any, spec_id: int, partition: Any
+    ) -> dict[str, Any]:
         spec = table.metadata.specs()[spec_id]
+        fields = spec.partition_type(table.schema()).fields
         return {
-            field.name: partition[pos] for pos, field in enumerate(spec.fields)
+            field.name: cls._partition_value(fields[pos].field_type, partition[pos])
+            for pos, field in enumerate(spec.fields)
         }
 
     @classmethod
@@ -394,9 +398,7 @@ class IcebergCatalog(BaseCatalog):
             snapshot = table.metadata.current_snapshot()
             manifests = snapshot.manifests(table.io) if snapshot else []
             page, has_more = take_page(manifests, offset, limit)
-            rows = [
-                json_safe(self._manifest_row(table, manifest)) for manifest in page
-            ]
+            rows = [json_safe(self._manifest_row(table, manifest)) for manifest in page]
             return page_result(rows, offset=offset, limit=limit, has_more=has_more)
         except Exception as e:
             raise BaseError(

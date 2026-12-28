@@ -302,9 +302,7 @@ def inspect_column_lineage(
             changes=[
                 {
                     **change,
-                    "metadata_timestamp": format_timestamp_ms(
-                        newer["timestamp"]
-                    ),
+                    "metadata_timestamp": format_timestamp_ms(newer["timestamp"]),
                     "schema_id_from": older["schema_id"],
                     "schema_id_to": newer["schema_id"],
                     "snapshot_id": newer["snapshot_id"],

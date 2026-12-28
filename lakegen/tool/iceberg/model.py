@@ -68,9 +68,7 @@ class GetTableMetadataArguments(CatalogTableArguments):
 
 class InspectTableArguments(CatalogTableArguments):
     offset: int = Field(default=0, ge=0, description="Number of rows to skip.")
-    limit: int = Field(
-        default=100, ge=1, le=500, description="Maximum rows to return."
-    )
+    limit: int = Field(default=100, ge=1, le=500, description="Maximum rows to return.")
 
 
 class TimeTravelInspectArguments(InspectTableArguments):

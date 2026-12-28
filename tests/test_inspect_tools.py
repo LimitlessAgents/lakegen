@@ -76,9 +76,7 @@ def test_inspect_manifests_delegates_with_paging(fake_catalog):
     catalog.inspect_manifests.return_value = payload
 
     result = inspect_manifests(
-        InspectTableArguments(
-            name="prod", table="sales.orders", offset=2, limit=10
-        ),
+        InspectTableArguments(name="prod", table="sales.orders", offset=2, limit=10),
         catalog,
     )
 

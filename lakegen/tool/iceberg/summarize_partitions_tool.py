@@ -9,6 +9,7 @@ fetches raw PyIceberg data.
 from decimal import Decimal, InvalidOperation
 from itertools import pairwise
 from typing import Any
+from urllib.parse import quote_plus
 
 from pydantic import Field
 
@@ -277,10 +278,13 @@ def _resolve_snapshot(
 
 
 def _partition_key(partition: dict[str, Any] | None) -> str:
-    """Return a stable, readable key for partition values."""
+    """Return an unambiguous key for partition values."""
     if not partition:
         return "unpartitioned"
-    return "/".join(f"{key}={value}" for key, value in sorted(partition.items()))
+    return "/".join(
+        f"{quote_plus(str(key), safe='')}={quote_plus(str(value), safe='')}"
+        for key, value in sorted(partition.items())
+    )
 
 
 def _partition_totals(rows: list[dict[str, Any]]) -> dict[str, int]:
@@ -432,9 +436,7 @@ def summarize_partitions(
                 or last_updated_at > row["last_updated_at"]
             ):
                 row["last_updated_at"] = last_updated_at
-                row["last_updated_snapshot_id"] = item.get(
-                    "last_updated_snapshot_id"
-                )
+                row["last_updated_snapshot_id"] = item.get("last_updated_snapshot_id")
         rows = list(aggregated.values())
         for row in rows:
             row["delete_file_count"] = (
