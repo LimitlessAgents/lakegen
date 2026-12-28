@@ -12,7 +12,7 @@ from lakegen.core.config import EnvConfig
 def test_default_is_frozen_builtin_fallback() -> None:
     config = EnvConfig.default()
     assert config.base_url is None
-    assert config.model == "gpt-4o-mini"
+    assert config.model == "o3"
     assert config.provider == "openai"
 
 
@@ -26,7 +26,7 @@ def test_from_env_falls_back_when_unset(monkeypatch: pytest.MonkeyPatch) -> None
     monkeypatch.delenv("OPENAI_MODEL", raising=False)
     monkeypatch.delenv("OPENAI_BASE_URL", raising=False)
     config = EnvConfig.from_env()
-    assert config.model == "gpt-4o-mini"
+    assert config.model == "o3"
     assert config.base_url is None
 
 

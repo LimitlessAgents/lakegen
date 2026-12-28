@@ -77,7 +77,7 @@ LAKEGEN_DATABASE_URL=postgresql://lakegen:lakegen@localhost:5432/lakegen
 | `OPENAI_API_KEY` | Yes | API key used for inference. |
 | `LAKEGEN_DATABASE_URL` | Yes | PostgreSQL connection string. The value above matches Step 5. |
 | `OPENAI_BASE_URL` | No | Custom OpenAI-compatible endpoint, such as OpenRouter or a proxy. |
-| `OPENAI_MODEL` | No | Model to use. Defaults to `gpt-4o-mini`. |
+| `OPENAI_MODEL` | No | Model to use. Defaults to `o3`. |
 
 `.env` is ignored by git, so your key is never committed.
 

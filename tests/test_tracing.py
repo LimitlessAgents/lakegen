@@ -307,7 +307,7 @@ def test_sync_prompt_creates_reuses_and_versions(
     v1 = tracing.sync_prompt(
         "lakegen-system",
         "prompt v1",
-        model="gpt-4o-mini",
+        model="o3",
         provider="openai",
     )
     assert v1 == "pv-1"
@@ -318,7 +318,7 @@ def test_sync_prompt_creates_reuses_and_versions(
         tracing.sync_prompt(
             "lakegen-system",
             "prompt v1",
-            model="gpt-4o-mini",
+            model="o3",
             provider="openai",
         )
         == "pv-1"
@@ -331,7 +331,7 @@ def test_sync_prompt_creates_reuses_and_versions(
         tracing.sync_prompt(
             "lakegen-system",
             "prompt v1",
-            model="gpt-4o-mini",
+            model="o3",
             provider="openai",
         )
         == "pv-1"
@@ -343,7 +343,7 @@ def test_sync_prompt_creates_reuses_and_versions(
     v2 = tracing.sync_prompt(
         "lakegen-system",
         "prompt v2",
-        model="gpt-4o-mini",
+        model="o3",
         provider="openai",
     )
     assert v2 == "pv-2"
@@ -356,7 +356,7 @@ def test_sync_prompt_creates_when_lookup_returns_404(
     version_id = tracing.sync_prompt(
         "new-prompt",
         "fresh prompt",
-        model="gpt-4o-mini",
+        model="o3",
         provider="openai",
     )
 
@@ -371,7 +371,7 @@ def test_sync_prompt_fingerprints_are_fixed_at_creation(
     version_id = tracing.sync_prompt(
         "lakegen-system",
         "prompt v1",
-        model="gpt-4o-mini",
+        model="o3",
         provider="openai",
     )
 
@@ -386,7 +386,7 @@ def test_sync_prompt_fingerprints_are_fixed_at_creation(
         tracing.sync_prompt(
             "lakegen-system",
             "prompt v1",
-            model="gpt-4o-mini",
+            model="o3",
             provider="openai",
         )
         == "pv-1"
@@ -407,7 +407,7 @@ You are a careful custom assistant for warehouse inspections.
     version_id = tracing.sync_prompt(
         "custom-system",
         template,
-        model="gpt-4o-mini",
+        model="o3",
         provider="openai",
     )
 
@@ -461,7 +461,7 @@ def test_sync_prompt_reuses_existing_custom_version_fingerprints(
     version_id = tracing.sync_prompt(
         "custom-system",
         template,
-        model="gpt-4o-mini",
+        model="o3",
         provider="openai",
     )
 
@@ -475,13 +475,13 @@ def test_sync_prompt_reuses_an_older_version(
     v1 = tracing.sync_prompt(
         "lakegen-system",
         "prompt v1",
-        model="gpt-4o-mini",
+        model="o3",
         provider="openai",
     )
     v2 = tracing.sync_prompt(
         "lakegen-system",
         "prompt v2",
-        model="gpt-4o-mini",
+        model="o3",
         provider="openai",
     )
     assert (v1, v2) == ("pv-1", "pv-2")
@@ -491,7 +491,7 @@ def test_sync_prompt_reuses_an_older_version(
         tracing.sync_prompt(
             "lakegen-system",
             "prompt v1",
-            model="gpt-4o-mini",
+            model="o3",
             provider="openai",
         )
         == "pv-1"
@@ -550,7 +550,7 @@ def test_sync_prompt_degrades_when_disabled_or_unreachable(
         tracing.sync_prompt(
             "lakegen-system",
             "prompt",
-            model="gpt-4o-mini",
+            model="o3",
         )
         is None
     )
@@ -560,7 +560,7 @@ def test_sync_prompt_degrades_when_disabled_or_unreachable(
         tracing.sync_prompt(
             "lakegen-system",
             "prompt 2",
-            model="gpt-4o-mini",
+            model="o3",
         )
         is None
     )
@@ -578,7 +578,7 @@ def test_sync_prompt_backs_off_after_failure(
             tracing.sync_prompt(
                 "lakegen-system",
                 "prompt",
-                model="gpt-4o-mini",
+                model="o3",
             )
             is None
         )
@@ -653,7 +653,7 @@ def test_compression_tags_llm_span_with_compression_prompt_version(
         conversation,
         router=router,
         provider="openai",
-        model="gpt-4o-mini",
+        model="o3",
         compression_prompt=COMPRESSION_PROMPT,
         cancel_event=threading.Event(),
     )

@@ -538,7 +538,7 @@ def test_phoenix_failures_warn_once_per_class_without_prompt_text(
             tracing.sync_prompt(
                 "lakegen-system",
                 f"{prompt_text} {index}",
-                model="gpt-4o-mini",
+                model="o3",
             )
             is None
         )

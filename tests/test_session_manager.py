@@ -806,7 +806,7 @@ def test_hydrate_falls_back_to_defaults_for_an_old_session(
 
     assert config.system_prompt == SYSTEM_PROMPT
     assert config.compression_prompt == COMPRESSION_PROMPT
-    assert config.model == "gpt-4o-mini"
+    assert config.model == "o3"
     assert config.context_window == 200_000
 
 
@@ -1076,7 +1076,7 @@ def test_create_falls_back_to_default_model(monkeypatch: pytest.MonkeyPatch) -> 
 
     session = mgr.get(mgr.create(owner_id=_OWNER).id)
 
-    assert session.state.config.model == "gpt-4o-mini"
+    assert session.state.config.model == "o3"
     assert session.state.config.provider == "openai"
 
 

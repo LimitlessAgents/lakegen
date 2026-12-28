@@ -87,7 +87,7 @@ Set the following values in .env
 
 ```dotenv
 OPENAI_API_KEY=your-api-key
-OPENAI_MODEL=gpt-4o-mini
+OPENAI_MODEL=o3
 OPENAI_BASE_URL=https://your-openai-compatible-endpoint/v1
 ```
 
@@ -95,7 +95,7 @@ OPENAI_BASE_URL=https://your-openai-compatible-endpoint/v1
 |---|---|---|
 | `OPENAI_API_KEY` | Yes | API key used for inference. |
 | `OPENAI_BASE_URL` | No | Custom OpenAI-compatible endpoint (OpenRouter, a proxy, or a self-hosted model server). |
-| `OPENAI_MODEL` | No | Default model. Defaults to `gpt-4o-mini`. |
+| `OPENAI_MODEL` | No | Default model. Defaults to `o3`. |
 
 **3. Start LakeGen**
 
@@ -146,7 +146,6 @@ LakeGen is built so you can point it at a real lakehouse without worrying.
 -  **Read-only today:** the current release investigates and explains. It does not change your tables.
 -  **Self-hosted:** runs in your environment, and conversations are stored in your own PostgreSQL.
 - **You choose the model:** prompts and tool results go only to the endpoint you configure. Point it at a self-hosted OpenAI-compatible server to keep everything inside your network.
-- **Coming next:** write actions will be opt-in and gated behind explicit approval.
 
 ## 🤝 Contributing
 

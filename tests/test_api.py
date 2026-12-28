@@ -59,7 +59,7 @@ def agent_runner() -> MagicMock:
     runner.create_session.return_value = NewSession(
         id=_SESSION_ID,
         config=AgentConfig(
-            model="gpt-4o-mini",
+            model="o3",
             system_prompt="sys",
             provider="openai",
             max_turns=10,
@@ -223,7 +223,7 @@ def test_create_session(client: TestClient, agent_runner: MagicMock) -> None:
     assert res.status_code == 201
     body = res.json()
     assert body["id"] == _SESSION_ID
-    assert body["model"] == "gpt-4o-mini"
+    assert body["model"] == "o3"
     assert body["provider"] == "openai"
     assert body["context_window"] == 200_000
     # A caller can check the exact text without receiving it.

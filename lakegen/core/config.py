@@ -21,7 +21,7 @@ class EnvConfig:
     """
 
     base_url: str | None = None
-    model: str = "gpt-4o-mini"
+    model: str = "o3"
     provider: str = "openai"
     # ``None`` runs compression on the turn's model.
     compression_model: str | None = None
