@@ -62,7 +62,7 @@ def _row(
     size: int,
     *,
     spec_id: int = 1,
-    updated_at: str = "2024-01-02T00:00:00+00:00",
+    updated_at: str = "2024-01-02T00:00:00+00:00 (UTC)",
 ) -> dict:
     return {
         "partition": {"day": day},
@@ -83,12 +83,21 @@ class FakeCatalog:
         self.inspected_snapshots = []
         self.read_files = []
 
-    def get_table_metadata(self, table_name):
+    def get_raw_table_metadata(self, table_name):
         return self.metadata
 
-    def inspect_partitions(self, table_name, *, snapshot_id=None):
+    def scan_files(self, table_name, *, snapshot_id=None):
         self.inspected_snapshots.append(snapshot_id)
-        return self.rows
+        for row in self.rows:
+            yield {
+                "content": 0,
+                "partition": row.get("partition") or {},
+                "spec_id": row.get("spec_id"),
+                "record_count": row.get("record_count", 0),
+                "file_size_in_bytes": row.get("total_data_file_size_in_bytes", 0),
+                "last_updated_at": row.get("last_updated_at"),
+                "last_updated_snapshot_id": row.get("last_updated_snapshot_id"),
+            }
 
     def read_metadata_file(self, table_name, metadata_file):
         self.read_files.append(metadata_file)
@@ -105,7 +114,7 @@ def test_summarize_partitions_aggregates_rows_and_specs():
     catalog = FakeCatalog(
         _metadata(),
         [
-            _row("2024-01-01", 1024, updated_at="2024-01-01T00:00:00+00:00"),
+            _row("2024-01-01", 1024, updated_at="2024-01-01T00:00:00+00:00 (UTC)"),
             _row("2024-01-02", 2048),
         ],
     )
@@ -133,7 +142,9 @@ def test_summarize_partitions_aggregates_rows_and_specs():
     assert result["summary"]["partition_count"] == 2
     assert result["summary"]["data_size_bytes"] == 3072
     assert result["data_by_spec"][0]["data_size_bytes"] == 3072
-    assert result["data_by_spec"][0]["oldest_data_at"] == ("2024-01-01T00:00:00+00:00")
+    assert result["data_by_spec"][0]["oldest_data_at"] == (
+        "2024-01-01T00:00:00+00:00 (UTC)"
+    )
     assert [row["partition_key"] for row in result["partitions"]["rows"]] == [
         "day=2024-01-02",
         "day=2024-01-01",
@@ -238,7 +249,9 @@ def test_summarize_partitions_includes_spec_history():
     assert result["spec_history"]["changes"][0]["snapshot_attribution"] == (
         "metadata_only"
     )
-    assert result["partitioning"]["active_spec_since"] == ("1970-01-01T00:00:02+00:00")
+    assert result["partitioning"]["active_spec_since"] == (
+        "1970-01-01T00:00:02+00:00 (UTC)"
+    )
 
 
 def test_summarize_partitions_passes_historical_snapshot():

@@ -14,7 +14,7 @@ class FakeCatalog:
         self.metadata = metadata
         self.files = files or {}
 
-    def get_table_metadata(self, table_name):
+    def get_raw_table_metadata(self, table_name):
         return self.metadata
 
     def read_metadata_file(self, table_name, metadata_file):
@@ -130,7 +130,9 @@ def test_inspect_column_lineage_detects_added_column():
     assert result["field_id"] == 3
     assert result["change_detected"] is True
     assert result["changes"][0]["change_type"] == "added"
-    assert result["changes"][0]["metadata_timestamp"] == 2_000
+    assert result["changes"][0]["metadata_timestamp"] == (
+        "1970-01-01T00:00:02+00:00 (UTC)"
+    )
     assert result["changes"][0]["snapshot_attribution"] == "metadata_only"
 
 

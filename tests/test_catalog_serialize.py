@@ -1,87 +1,73 @@
-"""Tests for Arrow → JSON-native conversion used by inspect tools."""
+"""Tests for catalog value serialization and pagination helpers."""
 
 import json
 from datetime import date, datetime
 
-import pyarrow as pa
-
 from lakegen.core.catalog.serialize import (
-    DEFAULT_INSPECT_LIMIT,
-    arrow_table_to_rows,
-    limit_inspect_rows,
+    format_timestamp,
+    format_timestamp_ms,
+    json_safe,
+    page_result,
+    take_page,
 )
 
 
-def test_arrow_table_to_rows_converts_timestamps_and_maps():
-    table = pa.table(
+def test_json_safe_formats_timestamps_with_utc_suffix():
+    rows = json_safe(
         {
-            "committed_at": pa.array(
-                [datetime(2024, 3, 15, 15, 1, 25)],
-                type=pa.timestamp("ms"),
-            ),
-            "snapshot_id": [1],
-            "summary": pa.array(
-                [{"added-records": "3", "added-files-size": "100"}],
-                type=pa.map_(pa.string(), pa.string()),
-            ),
+            "committed_at": datetime(2024, 3, 15, 15, 1, 25),
+            "offset_at": datetime.fromisoformat("2024-03-15T17:01:25+02:00"),
+            "dt_day": date(2021, 2, 1),
+            "summary": {"added-records": "3"},
         }
     )
-
-    rows = arrow_table_to_rows(table)
-    assert rows[0]["committed_at"] == "2024-03-15T15:01:25"
-    assert rows[0]["summary"] == {
-        "added-records": "3",
-        "added-files-size": "100",
+    assert rows == {
+        "committed_at": "2024-03-15T15:01:25 (UTC)",
+        "offset_at": (
+            "2024-03-15T17:01:25+02:00 "
+            "(UTC: 2024-03-15T15:01:25Z)"
+        ),
+        "dt_day": "2021-02-01",
+        "summary": {"added-records": "3"},
     }
-    json.dumps(rows)  # must not raise
-
-
-def test_arrow_table_to_rows_converts_nested_structs_and_dates():
-    table = pa.table(
-        {
-            "partition": [{"dt_day": date(2021, 2, 1), "region": "us"}],
-            "record_count": [5],
-        }
-    )
-
-    rows = arrow_table_to_rows(table)
-    assert rows == [
-        {
-            "partition": {"dt_day": "2021-02-01", "region": "us"},
-            "record_count": 5,
-        }
-    ]
     json.dumps(rows)
 
 
-def test_arrow_table_to_rows_empty():
-    table = pa.table({"snapshot_id": pa.array([], type=pa.int64())})
-    assert arrow_table_to_rows(table) == []
+def test_format_timestamp_ms():
+    assert format_timestamp_ms(1_000) == "1970-01-01T00:00:01+00:00 (UTC)"
+    assert format_timestamp(datetime(2024, 1, 2, 3, 4, 5)) == (
+        "2024-01-02T03:04:05 (UTC)"
+    )
 
 
-def test_limit_inspect_rows_uses_default():
-    rows = [{"id": index} for index in range(DEFAULT_INSPECT_LIMIT + 5)]
-    result = limit_inspect_rows(rows)
-    assert result["truncated"] is True
-    assert result["total"] == DEFAULT_INSPECT_LIMIT + 5
-    assert len(result["rows"]) == DEFAULT_INSPECT_LIMIT
+def test_take_page_reports_has_more_without_reading_rest():
+    consumed = []
+
+    def numbers():
+        for index in range(10):
+            consumed.append(index)
+            yield index
+
+    page, has_more = take_page(numbers(), offset=2, limit=3)
+    assert page == [2, 3, 4]
+    assert has_more is True
+    # It stops after discovering the 6th item (index 5), not the whole input.
+    assert consumed == [0, 1, 2, 3, 4, 5]
 
 
-def test_limit_inspect_rows_custom_limit():
-    rows = [{"id": 1}, {"id": 2}, {"id": 3}]
-    result = limit_inspect_rows(rows, limit=2)
-    assert result == {
-        "rows": [{"id": 1}, {"id": 2}],
-        "truncated": True,
-        "total": 3,
-    }
+def test_take_page_last_page():
+    page, has_more = take_page([1, 2], offset=1, limit=5)
+    assert page == [2]
+    assert has_more is False
 
 
-def test_limit_inspect_rows_not_truncated():
-    rows = [{"id": 1}]
-    result = limit_inspect_rows(rows, limit=10)
-    assert result == {
+def test_page_result_shape():
+    assert page_result(
+        [{"id": 1}], offset=0, limit=1, has_more=True
+    ) == {
         "rows": [{"id": 1}],
-        "truncated": False,
-        "total": 1,
+        "offset": 0,
+        "limit": 1,
+        "truncated": True,
+        "next_offset": 1,
     }

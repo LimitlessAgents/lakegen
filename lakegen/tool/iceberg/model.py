@@ -41,11 +41,35 @@ class CatalogNamespaceArguments(CatalogConnectionArguments):
     namespace: str = Field(description="Namespace to list tables from.")
 
 
+class ListNamespacesArguments(CatalogConnectionArguments):
+    offset: int = Field(default=0, ge=0, description="Number of namespaces to skip.")
+    limit: int = Field(
+        default=100, ge=1, le=500, description="Maximum namespaces to return."
+    )
+
+
+class ListTablesArguments(CatalogNamespaceArguments):
+    offset: int = Field(default=0, ge=0, description="Number of tables to skip.")
+    limit: int = Field(
+        default=100, ge=1, le=500, description="Maximum tables to return."
+    )
+
+
+class GetTableMetadataArguments(CatalogTableArguments):
+    raw: bool = Field(
+        default=False,
+        description=(
+            "Return the full Iceberg metadata document, including historical "
+            "snapshots, schemas, partition specs, snapshot log, metadata log, "
+            "refs, statistics, and sort orders."
+        ),
+    )
+
+
 class InspectTableArguments(CatalogTableArguments):
-    limit: int | None = Field(
-        default=None,
-        ge=1,
-        description="Maximum rows to return. Defaults to 100.",
+    offset: int = Field(default=0, ge=0, description="Number of rows to skip.")
+    limit: int = Field(
+        default=100, ge=1, le=500, description="Maximum rows to return."
     )
 
 
@@ -53,6 +77,13 @@ class TimeTravelInspectArguments(InspectTableArguments):
     snapshot_id: int | None = Field(
         default=None,
         description=("Optional snapshot ID to inspect table state at a point in time."),
+    )
+    include_deleted: bool = Field(
+        default=False,
+        description=(
+            "Include manifest entries with deleted status. Useful for debugging "
+            "manifest contents and time travel."
+        ),
     )
 
 
@@ -71,5 +102,6 @@ class ColumnLineageArguments(CatalogTableArguments):
     limit: int = Field(
         default=100,
         ge=1,
+        le=500,
         description="Maximum schema-change transitions to examine.",
     )
