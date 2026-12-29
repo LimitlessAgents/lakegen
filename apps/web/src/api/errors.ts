@@ -39,5 +39,7 @@ export const errorPresentations: Record<ErrorCode, ErrorPresentation> = {
 };
 
 export function presentError(code?: ErrorCode | null): ErrorPresentation {
-  return (code && errorPresentations[code]) || errorPresentations.INTERNAL;
+  return code && Object.prototype.hasOwnProperty.call(errorPresentations, code)
+    ? errorPresentations[code]
+    : errorPresentations.INTERNAL;
 }
