@@ -2,15 +2,19 @@ import { useRef, useState } from 'react';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import {
   DatabaseIcon,
+  Loader2Icon,
+  LogOutIcon,
   MessagesSquareIcon,
   PencilIcon,
   PlusIcon,
   Trash2Icon,
 } from 'lucide-react';
+import { useAuth } from '../state/AuthContext';
 import { useLakeGen } from '../state/LakeGenContext';
 import type { SessionResponse } from '../api/types';
 import { Button } from './ui/Button';
 import { ConfirmDialog } from './ui/ConfirmDialog';
+import { useToast } from './ui/Toast';
 
 const SESSION_NAME_MAX_LENGTH = 100;
 
@@ -52,12 +56,30 @@ export function Sidebar() {
     deleteSession,
     newConversation,
   } = useLakeGen();
+  const { username, logout } = useAuth();
+  const { notify } = useToast();
   const navigate = useNavigate();
   const location = useLocation();
   const [editing, setEditing] = useState<{ id: string; value: string } | null>(null);
   const [pendingDelete, setPendingDelete] = useState<SessionResponse | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [signingOut, setSigningOut] = useState(false);
   const discardOnBlurRef = useRef(false);
+
+  async function handleSignOut() {
+    if (signingOut) return;
+    setSigningOut(true);
+    try {
+      await logout();
+      notify({ tone: 'success', message: 'Signed out.' });
+    } catch (error) {
+      notify({
+        tone: 'error',
+        message: error instanceof Error ? error.message : 'Could not sign out.',
+      });
+      setSigningOut(false);
+    }
+  }
 
   function startConversation() {
     newConversation();
@@ -104,6 +126,20 @@ export function Sidebar() {
             {label}
           </NavLink>
         ))}
+        <button
+          type="button"
+          onClick={() => void handleSignOut()}
+          disabled={signingOut}
+          aria-label="Sign out"
+          title="Sign out"
+          className="ml-auto flex h-7 w-7 items-center justify-center rounded-md text-ink-faint transition-colors hover:bg-line/60 hover:text-ink disabled:cursor-wait"
+        >
+          {signingOut ? (
+            <Loader2Icon className="h-3.5 w-3.5 animate-spin" strokeWidth={2} />
+          ) : (
+            <LogOutIcon className="h-3.5 w-3.5" strokeWidth={1.75} />
+          )}
+        </button>
       </nav>
 
       <aside className="hidden w-[212px] shrink-0 flex-col border-r border-line bg-sunken md:flex">
@@ -229,6 +265,37 @@ export function Sidebar() {
                 {sessionsLoadingMore ? 'Loading…' : sessions.length === 0 ? 'Retry' : 'Load more'}
               </button>
             )}
+          </div>
+        </div>
+
+        <div className="mt-auto border-t border-line px-3 py-3">
+          <div className="flex items-center gap-2">
+            <span
+              aria-hidden="true"
+              className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-accent-soft text-[11px] font-semibold uppercase text-accent"
+            >
+              {(username ?? '?').slice(0, 1)}
+            </span>
+            <span
+              className="min-w-0 flex-1 truncate text-[12px] text-ink-muted"
+              title={username ?? undefined}
+            >
+              {username}
+            </span>
+            <button
+              type="button"
+              onClick={() => void handleSignOut()}
+              disabled={signingOut}
+              aria-label="Sign out"
+              title="Sign out"
+              className="flex h-6 w-6 shrink-0 items-center justify-center rounded text-ink-faint transition-colors hover:bg-line hover:text-ink disabled:cursor-wait"
+            >
+              {signingOut ? (
+                <Loader2Icon className="h-3.5 w-3.5 animate-spin" strokeWidth={2} />
+              ) : (
+                <LogOutIcon className="h-3.5 w-3.5" strokeWidth={1.75} />
+              )}
+            </button>
           </div>
         </div>
       </aside>

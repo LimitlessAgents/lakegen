@@ -13,6 +13,7 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, TypeAdapter
 
 from lakegen.agent import StopReason
+from lakegen.api.auth.config import PASSWORD_MAX_LENGTH, USERNAME_MAX_LENGTH
 from lakegen.api.run.runner import AgentEventType
 from lakegen.core.error.code import ErrorCode
 from lakegen.session.model import SessionSettings
@@ -38,6 +39,24 @@ class ErrorBody(APIModel):
 
     code: ErrorCode
     message: str
+
+
+class LoginRequest(APIModel):
+    """Credentials for the single configured account."""
+
+    username: Annotated[
+        str,
+        StringConstraints(
+            strip_whitespace=True, min_length=1, max_length=USERNAME_MAX_LENGTH
+        ),
+    ]
+    password: str = Field(min_length=1, max_length=PASSWORD_MAX_LENGTH)
+
+
+class MeResponse(APIModel):
+    """The signed-in account."""
+
+    username: str
 
 
 class CatalogResponse(APIModel):

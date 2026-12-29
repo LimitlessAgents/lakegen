@@ -14,4 +14,5 @@ RUN uv sync --frozen --no-dev
 
 EXPOSE 8000
 
-CMD [".venv/bin/uvicorn", "lakegen.api.app:app", "--host", "0.0.0.0", "--port", "8000"]
+# Proxy trust is handled in app code (LAKEGEN_TRUSTED_PROXIES), not by uvicorn.
+CMD [".venv/bin/uvicorn", "lakegen.api.app:app", "--host", "0.0.0.0", "--port", "8000", "--no-proxy-headers"]

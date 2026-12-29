@@ -113,7 +113,12 @@ def test_create_get_list(registered_catalog, monkeypatch: pytest.MonkeyPatch):
     assert all(session.catalog_name == registered_catalog for session in listed)
     env.session_repository.list.assert_called_once_with(_OWNER, 0, 10)
     assert a.state.catalog_name == registered_catalog
-    env.persistence.ensure_schema.assert_not_called()
+    env.persistence.ensure_schema.assert_called_once_with()
+
+
+def test_session_manager_requires_database() -> None:
+    with pytest.raises(RuntimeError, match="LAKEGEN_DATABASE_URL"):
+        SessionManager()
 
 
 def test_list_does_not_block_create(registered_catalog):

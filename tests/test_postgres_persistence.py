@@ -58,6 +58,29 @@ def test_ensure_schema_applies_schema_sql(mocker) -> None:
         "CREATE INDEX IF NOT EXISTS agent_turns_session_id_created_at_idx" in s
         for s in statements
     )
+    assert any("CREATE TABLE IF NOT EXISTS deployment_meta" in s for s in statements)
+    assert any("ON CONFLICT (singleton) DO NOTHING" in s for s in statements)
+
+
+def test_deployment_id_is_read_once_and_cached(mocker) -> None:
+    _pool_cls, _pool, connection, _cursor = _patch_pool(mocker)
+    connection.execute.return_value.fetchone.return_value = ("deploy-uuid",)
+    persistence = PostgresPersistence(_URL)
+
+    assert persistence.deployment_id() == "deploy-uuid"
+    assert persistence.deployment_id() == "deploy-uuid"
+    connection.execute.assert_called_once_with(
+        "SELECT id::text FROM deployment_meta LIMIT 1"
+    )
+
+    persistence.close()
+    persistence.deployment_id()
+    assert connection.execute.call_count == 2
+
+
+def test_deployment_id_is_none_without_database(monkeypatch) -> None:
+    monkeypatch.delenv("LAKEGEN_DATABASE_URL", raising=False)
+    assert PostgresPersistence().deployment_id() is None
 
 
 def test_statements_ignore_semicolons_in_comments() -> None:

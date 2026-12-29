@@ -97,6 +97,21 @@ OPENAI_BASE_URL=https://your-openai-compatible-endpoint/v1
 | `OPENAI_BASE_URL` | No | Custom OpenAI-compatible endpoint (OpenRouter, a proxy, or a self-hosted model server). |
 | `OPENAI_MODEL` | No | Default model. Defaults to `o3`. |
 
+Login uses one shared account. Docker Compose supplies local defaults
+(`admin` / `password`). Change these before you expose LakeGen to others.
+
+| Variable | Required | Description |
+|---|---|---|
+| `LAKEGEN_AUTH_USERNAME` | Yes | Sign-in username. |
+| `LAKEGEN_AUTH_PASSWORD` | Yes | Sign-in password. |
+| `LAKEGEN_AUTH_SECRET` | Yes | Random secret that signs the session cookie. |
+| `LAKEGEN_AUTH_COOKIE_SECURE` | No | Set `true` when the site is served over HTTPS. Defaults to `false`. |
+| `LAKEGEN_TRUSTED_PROXIES` | No | Comma-separated IPs or CIDR ranges of reverse proxies whose `X-Real-IP` / `X-Forwarded-For` headers are trusted for login throttling. Empty means trust no proxy. Docker Compose sets `172.28.0.0/16` for its nginx container. |
+
+The API also requires `LAKEGEN_DATABASE_URL`. It fails at startup if the
+database is not configured or cannot be reached. Docker Compose sets it for
+the `api` service.
+
 **3. Start LakeGen**
 
 ```bash
@@ -105,6 +120,7 @@ docker compose up -d
 
 Docker starts PostgreSQL, the API, and the web app. Once the services are
 healthy, access LakeGen at **[http://localhost:8080](http://localhost:8080)**
+and sign in with your username and password.
 
 Stop it with `docker compose down`. Your data stays in the
 `lakegen_pg_data` Docker volume.
@@ -119,6 +135,7 @@ Stop it with `docker compose down`. Your data stays in the
 | Page won't load | Wait for healthy services: `docker compose ps` |
 | Errors or empty answers | Check logs: `docker compose logs -f` |
 | Model errors | Confirm `OPENAI_API_KEY`, `OPENAI_MODEL`, and `OPENAI_BASE_URL` in `.env`, then `docker compose up -d` again |
+| Login fails | Confirm `LAKEGEN_AUTH_USERNAME`, `LAKEGEN_AUTH_PASSWORD`, and `LAKEGEN_AUTH_SECRET` in `.env`, then `docker compose up -d` again |
 
 Still stuck? [Open an issue](https://github.com/LimitlessAgents/lakegen/issues/new).
 
@@ -170,6 +187,7 @@ Read [CONTRIBUTING.md](https://github.com/LimitlessAgents/lakegen/blob/main/CONT
 PostgreSQL, and an inference API key.
 
 1. Copy `.env.example` to `.env` and set `OPENAI_API_KEY` and `LAKEGEN_DATABASE_URL`.
+   `.env.example` includes local login values (`admin` / `password`).
 2. Start the API from the repository root:
 
    ```bash

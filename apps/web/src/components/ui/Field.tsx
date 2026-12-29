@@ -12,6 +12,8 @@ interface FieldProps {
   required?: boolean;
   type?: string;
   error?: string;
+  autoComplete?: string;
+  autoFocus?: boolean;
   className?: string;
 }
 
@@ -26,6 +28,8 @@ export function Field({
   required = false,
   type = 'text',
   error,
+  autoComplete,
+  autoFocus = false,
   className = '',
 }: FieldProps) {
   const id = useId();
@@ -51,7 +55,8 @@ export function Field({
           aria-required={required || undefined}
           aria-invalid={Boolean(error) || undefined}
           aria-describedby={[hint && hintId, error && errorId].filter(Boolean).join(' ') || undefined}
-          autoComplete={secret ? 'off' : undefined}
+          autoComplete={autoComplete ?? (secret ? 'off' : undefined)}
+          autoFocus={autoFocus}
           autoCapitalize={mono || secret ? 'off' : undefined}
           spellCheck={!(mono || secret)}
           className={`h-8 w-full rounded-md border bg-panel px-2.5 text-sm text-ink outline-none transition-colors duration-150 placeholder:text-ink-faint hover:border-line-strong focus:border-accent ${
