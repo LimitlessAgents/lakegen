@@ -66,24 +66,24 @@ class Session:
     def _ensure_open(self) -> None:
         if self.state.closed:
             raise BaseError(
-                ErrorCode.NOT_FOUND,
+                ErrorCode.SESSION_NOT_FOUND,
                 f"Session {self.id!r} is closed.",
             )
         if self._manager is not None:
             if self.id in self._manager._deleting:
                 raise BaseError(
-                    ErrorCode.NOT_FOUND,
+                    ErrorCode.SESSION_NOT_FOUND,
                     f"Session {self.id!r} not found.",
                 )
             if not self.env.session_repository.exists(self.id):
                 raise BaseError(
-                    ErrorCode.NOT_FOUND,
+                    ErrorCode.SESSION_NOT_FOUND,
                     f"Session {self.id!r} not found.",
                 )
             cached = self._manager._cache.get(self.id)
             if cached is not None and cached is not self:
                 raise BaseError(
-                    ErrorCode.NOT_FOUND,
+                    ErrorCode.SESSION_NOT_FOUND,
                     f"Session {self.id!r} not found.",
                 )
 

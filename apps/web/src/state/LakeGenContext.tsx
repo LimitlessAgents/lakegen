@@ -565,6 +565,20 @@ export function LakeGenProvider({ children }: { children: React.ReactNode }) {
       }
     } catch (error) {
       if (controller.signal.aborted || selectedSessionIdRef.current !== session.id) return;
+      if (error instanceof ApiError && error.body?.code === 'SESSION_NOT_FOUND') {
+        deletedSessionIdsRef.current.add(session.id);
+        clearRetainedTurns(session.id);
+        commitSessions(sessionsRef.current.filter((item) => item.id !== session.id));
+        selectedSessionIdRef.current = null;
+        setSelectedSessionId(null);
+        activeConversationIdRef.current = null;
+        setActiveConversationId(null);
+        notify({
+          tone: 'info',
+          message: 'This session expired. Start a new conversation to continue.',
+        });
+        return;
+      }
       if (existing) {
         notify({
           tone: 'error',
@@ -898,6 +912,7 @@ export function LakeGenProvider({ children }: { children: React.ReactNode }) {
           role: 'assistant',
           status: 'error',
           errorMessage: message,
+          errorCode: err instanceof ApiError ? err.body?.code : undefined,
         }));
         updateConversation(conversation.id, (current) => ({
           ...current,
@@ -963,7 +978,7 @@ export function LakeGenProvider({ children }: { children: React.ReactNode }) {
               }));
             } else if (event.type === 'error') {
               streamError = true;
-              const sessionExpired = event.data.code === 'NOT_FOUND';
+              const sessionExpired = event.data.code === 'SESSION_NOT_FOUND';
               if (sessionExpired) expireSession();
               patchAssistant(conversation.id, assistantId, (m) => ({
                 ...m,
@@ -992,7 +1007,7 @@ export function LakeGenProvider({ children }: { children: React.ReactNode }) {
             status: 'stopped',
           }));
         } else {
-          const sessionExpired = err instanceof ApiError && err.body?.code === 'NOT_FOUND';
+          const sessionExpired = err instanceof ApiError && err.body?.code === 'SESSION_NOT_FOUND';
           if (sessionExpired) expireSession();
           patchAssistant(conversation.id, assistantId, (m) => ({
             ...m,

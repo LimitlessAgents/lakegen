@@ -14,6 +14,7 @@ from fastapi.testclient import TestClient
 from lakegen.agent import AgentConfig, StopReason
 from lakegen.api.app import create_app
 from lakegen.api.auth.local import LocalAuth
+from lakegen.api.errors import code_for_http_status, error_body_for_code
 from lakegen.api.run.runner import AgentEvent, AgentEventType, TurnResult
 from lakegen.core.catalog.service import CatalogInfo
 from lakegen.core.error.base import BaseError
@@ -192,7 +193,10 @@ def test_server_error_hides_internal_error_context(
     assert res.status_code == 502
     assert res.json() == {
         "code": "CONNECTION_FAILED",
-        "message": "The service is temporarily unavailable.",
+        "message": (
+            "Could not connect to the catalog. "
+            "Check the endpoint, credentials, and warehouse."
+        ),
     }
 
 
@@ -424,7 +428,7 @@ def test_turn_sse(client: TestClient, agent_runner: MagicMock) -> None:
 
 def test_turn_sse_error(client: TestClient, agent_runner: MagicMock, caplog) -> None:
     def _boom(*_a, **_k):
-        raise BaseError(ErrorCode.NOT_FOUND, "Session not found.")
+        raise BaseError(ErrorCode.SESSION_NOT_FOUND, "Session not found.")
 
     agent_runner.run_turn.side_effect = _boom
     with client.stream(
@@ -437,7 +441,7 @@ def test_turn_sse_error(client: TestClient, agent_runner: MagicMock, caplog) -> 
 
     assert "event: error" in body
     assert '"message": "Session not found."' in body
-    assert f'"code": "{ErrorCode.NOT_FOUND.value}"' in body
+    assert f'"code": "{ErrorCode.SESSION_NOT_FOUND.value}"' in body
     assert [r for r in caplog.records if r.name == "lakegen.api.routes.chat"] == []
 
 
@@ -460,7 +464,7 @@ def test_turn_sse_unexpected_error_returns_generic_error(
         body = "".join(res.iter_text())
 
     assert "event: error" in body
-    assert '"message": "An unexpected error occurred."' in body
+    assert '"message": "Something went wrong. Try again in a moment."' in body
     assert secret_text not in body
     records = [r for r in caplog.records if r.name == "lakegen.api.routes.chat"]
     assert len(records) == 1
@@ -486,7 +490,7 @@ def test_unexpected_server_error_returns_safe_500_without_app_log(
     assert res.status_code == 500
     assert res.json() == {
         "code": ErrorCode.INTERNAL.value,
-        "message": "The service is temporarily unavailable.",
+        "message": "Something went wrong. Try again in a moment.",
     }
     assert [r for r in caplog.records if r.name == "lakegen.api.errors"] == []
     assert secret not in caplog.text
@@ -614,7 +618,7 @@ def test_local_run_adapter_rename_session_checks_owner() -> None:
 
     with pytest.raises(BaseError) as exc_info:
         adapter.rename_session(_SESSION_ID, "Mine", owner_id="bob")
-    assert exc_info.value.code == ErrorCode.NOT_FOUND
+    assert exc_info.value.code == ErrorCode.SESSION_NOT_FOUND
 
 
 def test_local_run_adapter_rejects_non_owner_delete() -> None:
@@ -629,7 +633,7 @@ def test_local_run_adapter_rejects_non_owner_delete() -> None:
     adapter = LocalRunAdapter(manager=manager)
     with pytest.raises(BaseError) as exc_info:
         adapter.delete_session(_SESSION_ID, owner_id="bob")
-    assert exc_info.value.code == ErrorCode.NOT_FOUND
+    assert exc_info.value.code == ErrorCode.SESSION_NOT_FOUND
     manager.delete.assert_not_called()
 
 
@@ -647,5 +651,74 @@ def test_local_run_adapter_rejects_non_owner_turn() -> None:
         adapter.run_turn(
             _SESSION_ID, "hi", owner_id="bob", cancel_event=threading.Event()
         )
-    assert exc_info.value.code == ErrorCode.NOT_FOUND
+    assert exc_info.value.code == ErrorCode.SESSION_NOT_FOUND
     session.send.assert_not_called()
+
+
+def test_ambiguous_http_statuses_never_guess_a_domain_code() -> None:
+    assert code_for_http_status(404) == ErrorCode.NOT_FOUND
+    assert code_for_http_status(405) == ErrorCode.METHOD_NOT_ALLOWED
+    assert code_for_http_status(429) == ErrorCode.RATE_LIMITED
+    assert code_for_http_status(500) == ErrorCode.INTERNAL
+    assert code_for_http_status(502) == ErrorCode.INTERNAL
+    assert code_for_http_status(504) == ErrorCode.CONNECTION_TIMEOUT
+
+
+def test_server_error_public_messages_are_code_specific_and_safe() -> None:
+    server_codes = (
+        ErrorCode.CONNECTION_FAILED,
+        ErrorCode.CONNECTION_TIMEOUT,
+        ErrorCode.UNAVAILABLE,
+        ErrorCode.INFERENCE_FAILED,
+        ErrorCode.KEYRING,
+        ErrorCode.JSON,
+        ErrorCode.INTERNAL,
+    )
+    messages = {
+        code: error_body_for_code(code, "internal-host:8181 secret").message
+        for code in server_codes
+    }
+    assert all("secret" not in message for message in messages.values())
+    assert all("internal-host" not in message for message in messages.values())
+    assert len(set(messages.values())) == len(messages)
+    assert error_body_for_code(ErrorCode.NOT_FOUND, "Catalog missing.").message == (
+        "Catalog missing."
+    )
+
+
+def test_turn_sse_missing_provider_is_not_session_expiry(
+    client: TestClient, agent_runner: MagicMock
+) -> None:
+    def _boom(*_a, **_k):
+        raise BaseError(
+            ErrorCode.PROVIDER_NOT_FOUND,
+            "Inference provider 'missing' doesn't exist.",
+        )
+
+    agent_runner.run_turn.side_effect = _boom
+    with client.stream(
+        "POST",
+        f"/v1/sessions/{_SESSION_ID}/turns",
+        json={"text": "hi", "catalog_name": "prod"},
+    ) as res:
+        assert res.status_code == 200
+        body = "".join(res.iter_text())
+
+    assert f'"code": "{ErrorCode.PROVIDER_NOT_FOUND.value}"' in body
+    assert "Inference provider 'missing' doesn't exist." in body
+    assert ErrorCode.SESSION_NOT_FOUND.value not in body
+
+
+def test_list_turns_session_not_found_has_specific_code(
+    client: TestClient, agent_runner: MagicMock
+) -> None:
+    agent_runner.list_turns.side_effect = BaseError(
+        ErrorCode.SESSION_NOT_FOUND,
+        "Session 'missing' not found.",
+    )
+    res = client.get("/v1/sessions/missing/turns")
+    assert res.status_code == 404
+    assert res.json() == {
+        "code": ErrorCode.SESSION_NOT_FOUND.value,
+        "message": "Session 'missing' not found.",
+    }

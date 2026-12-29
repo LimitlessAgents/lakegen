@@ -18,6 +18,7 @@ _STATUS_BY_CODE: dict[ErrorCode, int] = {
     ErrorCode.INVALID_TYPE: 400,
     ErrorCode.METHOD_NOT_ALLOWED: 405,
     ErrorCode.NOT_FOUND: 404,
+    ErrorCode.SESSION_NOT_FOUND: 404,
     ErrorCode.ALREADY_EXISTS: 409,
     ErrorCode.UNAUTHENTICATED: 401,
     ErrorCode.PERMISSION_DENIED: 403,
@@ -26,17 +27,57 @@ _STATUS_BY_CODE: dict[ErrorCode, int] = {
     ErrorCode.UNAVAILABLE: 503,
     ErrorCode.RATE_LIMITED: 429,
     ErrorCode.MODEL_NOT_FOUND: 404,
+    ErrorCode.PROVIDER_NOT_FOUND: 404,
     ErrorCode.INFERENCE_FAILED: 502,
     ErrorCode.KEYRING: 500,
     ErrorCode.JSON: 500,
     ErrorCode.INTERNAL: 500,
 }
 
-_HTTP_CODE_TO_ERROR: dict[int, ErrorCode] = {}
-for _code, _status in _STATUS_BY_CODE.items():
-    _HTTP_CODE_TO_ERROR.setdefault(_status, _code)
+# Explicit reverse mapping for framework-raised HTTPExceptions. Statuses that
+# map to more than one domain code are intentionally absent: guessing between
+# them (e.g. 502 as CONNECTION_FAILED instead of INFERENCE_FAILED, or 500 as
+# KEYRING) would present the wrong error to the user. Unlisted statuses fall
+# back to INTERNAL.
+_HTTP_CODE_TO_ERROR: dict[int, ErrorCode] = {
+    400: ErrorCode.INVALID_ARGUMENT,
+    401: ErrorCode.UNAUTHENTICATED,
+    403: ErrorCode.PERMISSION_DENIED,
+    404: ErrorCode.NOT_FOUND,
+    405: ErrorCode.METHOD_NOT_ALLOWED,
+    409: ErrorCode.ALREADY_EXISTS,
+    422: ErrorCode.INVALID_ARGUMENT,
+    429: ErrorCode.RATE_LIMITED,
+    503: ErrorCode.UNAVAILABLE,
+    504: ErrorCode.CONNECTION_TIMEOUT,
+}
 
 SERVICE_ERROR_STATUS_CODES = frozenset(_STATUS_BY_CODE.values())
+
+# Server-side failures keep their specific code but never echo the internal
+# message, which may carry hosts, credentials, or stack details. Each 5xx code
+# has its own safe, actionable message so the UI can present the real failure.
+_PUBLIC_MESSAGES: dict[ErrorCode, str] = {
+    ErrorCode.CONNECTION_FAILED: (
+        "Could not connect to the catalog. Check the endpoint, credentials, and warehouse."
+    ),
+    ErrorCode.CONNECTION_TIMEOUT: (
+        "The connection timed out. Check the endpoint is reachable, then try again."
+    ),
+    ErrorCode.UNAVAILABLE: (
+        "The service is temporarily unavailable. Wait a moment and try again."
+    ),
+    ErrorCode.INFERENCE_FAILED: (
+        "The model provider could not complete the request. Try again in a moment."
+    ),
+    ErrorCode.KEYRING: (
+        "Could not store credentials. Check the system credential store and try again."
+    ),
+    ErrorCode.JSON: (
+        "The service returned an invalid response. Try again, or contact support if it persists."
+    ),
+    ErrorCode.INTERNAL: "Something went wrong. Try again in a moment.",
+}
 
 
 def http_status_for(code: ErrorCode) -> int:
@@ -56,7 +97,7 @@ def error_body_for_code(code: ErrorCode, message: str) -> ErrorBody:
     if http_status_for(code) >= 500:
         return ErrorBody(
             code=code,
-            message="The service is temporarily unavailable.",
+            message=_PUBLIC_MESSAGES.get(code, _PUBLIC_MESSAGES[ErrorCode.INTERNAL]),
         )
     return ErrorBody(code=code, message=message)
 

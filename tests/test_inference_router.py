@@ -94,14 +94,14 @@ def _router(
     )
 
 
-def test_unknown_provider_raises_not_found():
+def test_unknown_provider_raises_provider_not_found():
     router = Router(registry=InferenceRegistry())
 
     with pytest.raises(BaseError) as exc_info:
         router.complete("missing", _request())
 
     err = exc_info.value
-    assert err.code == ErrorCode.NOT_FOUND
+    assert err.code == ErrorCode.PROVIDER_NOT_FOUND
     assert err.is_retryable is False
     assert err.is_user_fixable is True
     assert err.details == {"provider": "missing"}

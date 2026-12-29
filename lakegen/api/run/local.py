@@ -154,7 +154,7 @@ class LocalRunAdapter:
         session = self._manager.get(session_id)
         if session.state.owner_id != owner_id:
             raise BaseError(
-                ErrorCode.NOT_FOUND,
+                ErrorCode.SESSION_NOT_FOUND,
                 f"Session {session_id!r} not found.",
             )
         return session

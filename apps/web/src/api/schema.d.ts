@@ -209,7 +209,7 @@ export interface components {
          *     than a generic status taxonomy.
          * @enum {string}
          */
-        ErrorCode: "INVALID_ARGUMENT" | "INVALID_TYPE" | "METHOD_NOT_ALLOWED" | "NOT_FOUND" | "ALREADY_EXISTS" | "UNAUTHENTICATED" | "PERMISSION_DENIED" | "CONNECTION_FAILED" | "CONNECTION_TIMEOUT" | "UNAVAILABLE" | "KEYRING" | "JSON" | "INFERENCE_FAILED" | "RATE_LIMITED" | "MODEL_NOT_FOUND" | "INTERNAL";
+        ErrorCode: "INVALID_ARGUMENT" | "INVALID_TYPE" | "METHOD_NOT_ALLOWED" | "NOT_FOUND" | "SESSION_NOT_FOUND" | "ALREADY_EXISTS" | "UNAUTHENTICATED" | "PERMISSION_DENIED" | "CONNECTION_FAILED" | "CONNECTION_TIMEOUT" | "UNAVAILABLE" | "KEYRING" | "JSON" | "INFERENCE_FAILED" | "RATE_LIMITED" | "MODEL_NOT_FOUND" | "PROVIDER_NOT_FOUND" | "INTERNAL";
         /**
          * GlueCatalogSpec
          * @description Catalog specification for the Glue catalog implementation.

@@ -156,7 +156,7 @@ class SessionRepository(Repository):
     @staticmethod
     def _raise_not_found(identifier: str) -> None:
         raise BaseError(
-            ErrorCode.NOT_FOUND,
+            ErrorCode.SESSION_NOT_FOUND,
             f"Session {identifier!r} not found.",
         )
 

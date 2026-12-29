@@ -125,12 +125,12 @@ class SessionManager:
         with self._lock:
             if session_id in self._deleting:
                 raise BaseError(
-                    ErrorCode.NOT_FOUND,
+                    ErrorCode.SESSION_NOT_FOUND,
                     f"Session {session_id!r} not found.",
                 )
             if not self.env.session_repository.exists(session_id):
                 raise BaseError(
-                    ErrorCode.NOT_FOUND,
+                    ErrorCode.SESSION_NOT_FOUND,
                     f"Session {session_id!r} not found.",
                 )
             self._cache.pin(session_id, session)
@@ -167,7 +167,7 @@ class SessionManager:
         with self._lock:
             if parent_id is not None and parent_id in self._deleting:
                 raise BaseError(
-                    ErrorCode.NOT_FOUND,
+                    ErrorCode.SESSION_NOT_FOUND,
                     f"Parent session {parent_id!r} not found.",
                 )
 
@@ -227,7 +227,7 @@ class SessionManager:
         with self._lock:
             if session_id in self._deleting:
                 raise BaseError(
-                    ErrorCode.NOT_FOUND,
+                    ErrorCode.SESSION_NOT_FOUND,
                     f"Session {session_id!r} not found.",
                 )
             cached = self._cache.get(session_id)
@@ -239,7 +239,7 @@ class SessionManager:
             with self._lock:
                 if session_id in self._deleting:
                     raise BaseError(
-                        ErrorCode.NOT_FOUND,
+                        ErrorCode.SESSION_NOT_FOUND,
                         f"Session {session_id!r} not found.",
                     )
                 cached = self._cache.get(session_id)
@@ -254,7 +254,7 @@ class SessionManager:
                     or not self.env.session_repository.exists(session_id)
                 ):
                     raise BaseError(
-                        ErrorCode.NOT_FOUND,
+                        ErrorCode.SESSION_NOT_FOUND,
                         f"Session {session_id!r} not found.",
                     )
                 cached = self._cache.get(session_id)
@@ -311,7 +311,7 @@ class SessionManager:
         row = self.env.session_repository.get(session_id)
         if row.get("owner_id") != owner_id:
             raise BaseError(
-                ErrorCode.NOT_FOUND,
+                ErrorCode.SESSION_NOT_FOUND,
                 f"Session {session_id!r} not found.",
             )
         rows = self.env.agent_turn_repository.list(session_id, offset, limit)
@@ -322,7 +322,7 @@ class SessionManager:
         with self._lock:
             if session_id in self._deleting:
                 raise BaseError(
-                    ErrorCode.NOT_FOUND,
+                    ErrorCode.SESSION_NOT_FOUND,
                     f"Session {session_id!r} not found.",
                 )
             cached = self._cache.get(session_id)
@@ -354,7 +354,7 @@ class SessionManager:
         with self._lock:
             if session_id in self._deleting:
                 raise BaseError(
-                    ErrorCode.NOT_FOUND,
+                    ErrorCode.SESSION_NOT_FOUND,
                     f"Session {session_id!r} not found.",
                 )
             self._deleting.add(session_id)
