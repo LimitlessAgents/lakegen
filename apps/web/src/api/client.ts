@@ -22,6 +22,11 @@ export class ApiError extends Error {
 /** Stop waiting after this long so a stuck connection cannot hang the UI. */
 const REQUEST_TIMEOUT_MS = 10_000;
 
+interface RequestOptions {
+  /** Set to `null` when the caller owns the timeout through `init.signal`. */
+  timeoutMs?: number | null;
+}
+
 type UnauthorizedHandler = () => void;
 let unauthorizedHandler: UnauthorizedHandler | null = null;
 
@@ -51,16 +56,22 @@ async function parseError(response: Response): Promise<ApiError> {
 async function request<T>(
   path: string,
   init: RequestInit = {},
+  options: RequestOptions = {},
 ): Promise<T> {
   const controller = new AbortController();
   const externalSignal = init.signal;
   const abortFromExternal = () => controller.abort();
   externalSignal?.addEventListener('abort', abortFromExternal);
+  const timeoutMs =
+    options.timeoutMs === undefined ? REQUEST_TIMEOUT_MS : options.timeoutMs;
   let timedOut = false;
-  const timer = window.setTimeout(() => {
-    timedOut = true;
-    controller.abort();
-  }, REQUEST_TIMEOUT_MS);
+  const timer =
+    timeoutMs === null
+      ? null
+      : window.setTimeout(() => {
+          timedOut = true;
+          controller.abort();
+        }, timeoutMs);
 
   let response: Response;
   try {
@@ -85,7 +96,7 @@ async function request<T>(
     }
     throw new ApiError(0, null, 'Cannot reach the server. Try again in a moment.');
   } finally {
-    window.clearTimeout(timer);
+    if (timer !== null) window.clearTimeout(timer);
     externalSignal?.removeEventListener('abort', abortFromExternal);
   }
 
@@ -122,11 +133,17 @@ export function addCatalog(
   body: CatalogCreateRequest,
   signal?: AbortSignal,
 ): Promise<CatalogResponse> {
-  return request('/v1/catalogs', {
-    method: 'POST',
-    body: JSON.stringify(body),
-    signal,
-  });
+  // The add form owns the 30-second timeout and its recovery path, so this
+  // call must not be cut off by the default request timeout.
+  return request(
+    '/v1/catalogs',
+    {
+      method: 'POST',
+      body: JSON.stringify(body),
+      signal,
+    },
+    { timeoutMs: null },
+  );
 }
 
 export function deleteCatalog(name: string): Promise<void> {
