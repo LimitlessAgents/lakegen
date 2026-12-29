@@ -884,6 +884,8 @@ def test_disconnect_while_waiting_for_capacity_never_runs_turn(monkeypatch) -> N
         assert not semaphore.locked()
 
     asyncio.run(scenario())
+
+
 def test_app_shutdown_closes_persistence_pool(client: TestClient, mocker) -> None:
     close = mocker.patch("lakegen.api.app.persistence.close")
     with TestClient(client.app):
