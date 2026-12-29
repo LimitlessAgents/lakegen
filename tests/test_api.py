@@ -426,6 +426,62 @@ def test_turn_sse(client: TestClient, agent_runner: MagicMock) -> None:
     assert kwargs["context_window"] is None
 
 
+def test_turn_stream_wait_does_not_use_worker_threads(
+    client: TestClient, agent_runner: MagicMock, monkeypatch
+) -> None:
+    import asyncio
+    import time
+
+    real_to_thread = asyncio.to_thread
+    workers: list[object] = []
+
+    async def tracking(func, /, *args, **kwargs):
+        workers.append(func)
+        return await real_to_thread(func, *args, **kwargs)
+
+    monkeypatch.setattr(asyncio, "to_thread", tracking)
+
+    def _slow_turn(
+        session_id,
+        user_text,
+        *,
+        owner_id=None,
+        catalog_name=None,
+        model=None,
+        provider=None,
+        context_window=None,
+        on_event=None,
+        cancel_event=None,
+    ):
+        time.sleep(0.25)
+        on_event(AgentEvent(type=AgentEventType.TEXT_DELTA, data={"text": "hello"}))
+        on_event(
+            AgentEvent(
+                type=AgentEventType.TURN_DONE,
+                data={
+                    "final_message": "hello",
+                    "stop_reason": "completed",
+                    "model": "test-model",
+                    "provider": "openai",
+                    "context_window": 1000,
+                },
+            )
+        )
+
+    agent_runner.run_turn.side_effect = _slow_turn
+    with client.stream(
+        "POST",
+        f"/v1/sessions/{_SESSION_ID}/turns",
+        json={"text": "hi", "catalog_name": "prod"},
+    ) as res:
+        body = "".join(res.iter_text())
+
+    assert "event: text_delta" in body
+    assert "event: turn_done" in body
+    # Only the turn itself runs in a worker thread; waiting for events is async.
+    assert len(workers) == 1
+
+
 def test_turn_sse_error(client: TestClient, agent_runner: MagicMock, caplog) -> None:
     def _boom(*_a, **_k):
         raise BaseError(ErrorCode.SESSION_NOT_FOUND, "Session not found.")
