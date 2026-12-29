@@ -1,4 +1,5 @@
 import { XIcon } from 'lucide-react';
+import { AnimatePresence, motion } from 'framer-motion';
 import { createContext, useCallback, useContext, useState } from 'react';
 
 type ToastTone = 'success' | 'error' | 'info';
@@ -32,28 +33,34 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
   return (
     <ToastContext.Provider value={{ notify }}>
       {children}
-      <div className="fixed bottom-4 right-4 z-toast flex w-[360px] max-w-[calc(100vw-2rem)] flex-col gap-2">
-        {toasts.map((toast) => (
-          <div
-            key={toast.id}
-            role={toast.tone === 'error' ? 'alert' : 'status'}
-            className={`flex items-start gap-3 rounded-lg border px-3 py-2.5 shadow-pop ${
-              toast.tone === 'error'
-                ? 'border-err-border bg-err-soft text-err-strong'
-                : 'border-line bg-panel text-ink'
-            }`}
-          >
-            <p className="flex-1 text-[13px] leading-[1.45]">{toast.message}</p>
-            <button
-              type="button"
-              onClick={() => setToasts((current) => current.filter((item) => item.id !== toast.id))}
-              className="flex h-5 w-5 shrink-0 items-center justify-center rounded text-ink-faint hover:bg-line-soft hover:text-ink"
-              aria-label="Dismiss notification"
+      <div className="pointer-events-none fixed bottom-4 right-4 z-toast flex w-[360px] max-w-[calc(100vw-2rem)] flex-col gap-2">
+        <AnimatePresence initial={false}>
+          {toasts.map((toast) => (
+            <motion.div
+              key={toast.id}
+              role={toast.tone === 'error' ? 'alert' : 'status'}
+              initial={{ opacity: 0, y: 8, scale: 0.98 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 4, scale: 0.98 }}
+              transition={{ duration: 0.18, ease: 'easeOut' }}
+              className={`pointer-events-auto flex items-start gap-3 rounded-lg border px-3 py-2.5 shadow-pop ${
+                toast.tone === 'error'
+                  ? 'border-err-border bg-err-soft text-err-strong'
+                  : 'border-line bg-panel text-ink'
+              }`}
             >
-              <XIcon className="h-3.5 w-3.5" strokeWidth={2} />
-            </button>
-          </div>
-        ))}
+              <p className="flex-1 text-[13px] leading-[1.45]">{toast.message}</p>
+              <button
+                type="button"
+                onClick={() => setToasts((current) => current.filter((item) => item.id !== toast.id))}
+                className="flex h-5 w-5 shrink-0 items-center justify-center rounded text-ink-faint hover:bg-line-soft hover:text-ink"
+                aria-label="Dismiss notification"
+              >
+                <XIcon className="h-3.5 w-3.5" strokeWidth={2} />
+              </button>
+            </motion.div>
+          ))}
+        </AnimatePresence>
       </div>
     </ToastContext.Provider>
   );

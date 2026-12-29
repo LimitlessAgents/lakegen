@@ -11,6 +11,7 @@ export type {
   CreateSessionResponse,
   ErrorCode,
   ErrorBody,
+  MeResponse,
   SessionResponse,
   TurnRequest,
 } from './schema';

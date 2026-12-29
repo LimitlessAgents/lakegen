@@ -4,11 +4,15 @@ from __future__ import annotations
 
 import os
 from dataclasses import dataclass
+from ipaddress import IPv4Network, IPv6Network, ip_network
 
 ENV_USERNAME = "LAKEGEN_AUTH_USERNAME"
 ENV_PASSWORD = "LAKEGEN_AUTH_PASSWORD"
 ENV_SECRET = "LAKEGEN_AUTH_SECRET"
 ENV_COOKIE_SECURE = "LAKEGEN_AUTH_COOKIE_SECURE"
+ENV_TRUSTED_PROXIES = "LAKEGEN_TRUSTED_PROXIES"
+
+IPNetwork = IPv4Network | IPv6Network
 
 COOKIE_NAME = "lakegen_auth"
 TOKEN_TTL_SECONDS = 7 * 24 * 60 * 60
@@ -24,6 +28,23 @@ def _parse_bool(raw: str) -> bool:
     return raw.strip().lower() in _TRUE_VALUES
 
 
+def parse_trusted_proxies(raw: str) -> tuple[IPNetwork, ...]:
+    """Parse a comma-separated list of trusted proxy IPs or CIDR ranges."""
+    networks: list[IPNetwork] = []
+    for item in raw.split(","):
+        token = item.strip()
+        if not token:
+            continue
+        try:
+            networks.append(ip_network(token, strict=False))
+        except ValueError as exc:
+            raise RuntimeError(
+                f"{ENV_TRUSTED_PROXIES} has an invalid IP address or CIDR range: "
+                f"{token!r}."
+            ) from exc
+    return tuple(networks)
+
+
 @dataclass(frozen=True, slots=True)
 class AuthConfig:
     """Credentials and cookie settings for the single LakeGen account."""
@@ -36,6 +57,8 @@ class AuthConfig:
     token_ttl_seconds: int = TOKEN_TTL_SECONDS
     max_failures: int = _MAX_FAILURES
     failure_window_seconds: int = _FAILURE_WINDOW_SECONDS
+    # Empty by default: forwarded headers are trusted only when configured.
+    trusted_proxies: tuple[IPNetwork, ...] = ()
 
     @classmethod
     def from_env(cls) -> AuthConfig:
@@ -70,4 +93,7 @@ class AuthConfig:
             password=password,
             secret=secret,
             cookie_secure=_parse_bool(os.environ.get(ENV_COOKIE_SECURE, "false")),
+            trusted_proxies=parse_trusted_proxies(
+                os.environ.get(ENV_TRUSTED_PROXIES, "")
+            ),
         )

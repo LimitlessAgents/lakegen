@@ -6,7 +6,8 @@ import pytest
 from fastapi.testclient import TestClient
 
 from lakegen.api.app import create_app
-from lakegen.api.auth.config import AuthConfig
+from lakegen.api.auth.client_ip import resolve_client_ip
+from lakegen.api.auth.config import AuthConfig, parse_trusted_proxies
 from lakegen.api.auth.cookie import CookieAuth
 from lakegen.api.auth.throttle import LoginThrottle
 from lakegen.core.error.base import BaseError
@@ -23,7 +24,7 @@ def _config(**overrides) -> AuthConfig:
     return AuthConfig(**values)
 
 
-def _client(auth: CookieAuth, runner=None, catalogs=None) -> TestClient:
+def _client(auth: CookieAuth, runner=None, catalogs=None, peer=None) -> TestClient:
     from unittest.mock import MagicMock
 
     app = create_app(
@@ -33,7 +34,9 @@ def _client(auth: CookieAuth, runner=None, catalogs=None) -> TestClient:
         cors_origins=[],
         max_in_flight_turns=2,
     )
-    return TestClient(app)
+    if peer is None:
+        return TestClient(app)
+    return TestClient(app, client=(peer, 50000))
 
 
 # --- CookieAuth ---
@@ -252,8 +255,11 @@ def test_login_throttle_returns_429_on_sixth_attempt() -> None:
 
 
 def test_one_client_lockout_does_not_block_other_clients() -> None:
-    auth = CookieAuth(_config(), clock=lambda: 1_000.0)
-    client = _client(auth)
+    auth = CookieAuth(
+        _config(trusted_proxies=parse_trusted_proxies("10.0.0.0/8")),
+        clock=lambda: 1_000.0,
+    )
+    client = _client(auth, peer="10.0.0.1")
     for _ in range(5):
         res = client.post(
             "/v1/auth/login",
@@ -273,6 +279,90 @@ def test_one_client_lockout_does_not_block_other_clients() -> None:
         headers={"X-Real-IP": "2.2.2.2"},
     )
     assert other.status_code == 200
+
+
+def test_untrusted_peer_cannot_reset_limit_with_forwarded_headers() -> None:
+    auth = CookieAuth(_config(), clock=lambda: 1_000.0)
+    client = _client(auth, peer="203.0.113.9")
+    for index in range(5):
+        res = client.post(
+            "/v1/auth/login",
+            json={"username": "admin", "password": "wrong"},
+            headers={
+                "X-Real-IP": f"198.51.100.{index}",
+                "X-Forwarded-For": f"192.0.2.{index}",
+            },
+        )
+        assert res.status_code == 401
+    blocked = client.post(
+        "/v1/auth/login",
+        json={"username": "admin", "password": "password"},
+        headers={"X-Real-IP": "198.51.100.99", "X-Forwarded-For": "192.0.2.99"},
+    )
+    assert blocked.status_code == 429
+    assert blocked.json()["code"] == ErrorCode.RATE_LIMITED.value
+
+
+def test_trusted_proxy_uses_client_from_forwarded_chain() -> None:
+    from starlette.requests import Request
+
+    proxies = parse_trusted_proxies("10.0.0.0/8")
+
+    def _request(headers: dict[str, str], peer: str | None = "10.0.0.1") -> Request:
+        raw = [(k.lower().encode(), v.encode()) for k, v in headers.items()]
+        return Request(
+            {
+                "type": "http",
+                "headers": raw,
+                "method": "GET",
+                "path": "/",
+                "client": (peer, 50000) if peer is not None else None,
+            }
+        )
+
+    # The proxy sets X-Real-IP to the real caller. Earlier XFF entries are forged.
+    spoofed = _request(
+        {
+            "X-Real-IP": "203.0.113.5",
+            "X-Forwarded-For": "198.51.100.1, 203.0.113.5",
+        }
+    )
+    assert resolve_client_ip(spoofed, proxies) == "203.0.113.5"
+
+    # X-Real-IP alone, and with a port.
+    assert (
+        resolve_client_ip(_request({"X-Real-IP": "203.0.113.5"}), proxies)
+        == "203.0.113.5"
+    )
+    assert (
+        resolve_client_ip(_request({"X-Forwarded-For": "203.0.113.5:4434"}), proxies)
+        == "203.0.113.5"
+    )
+
+    # XFF chain with two trusted proxies: skip the inner proxy.
+    proxies = parse_trusted_proxies("10.0.0.0/8, 10.0.0.2")
+    chain = _request({"X-Forwarded-For": "203.0.113.5, 10.0.0.2"}, peer="10.0.0.1")
+    assert resolve_client_ip(chain, proxies) == "203.0.113.5"
+
+    # A forged XFF value to the left of the real client is ignored.
+    forged = _request(
+        {"X-Forwarded-For": "192.0.2.7, 203.0.113.5, 10.0.0.2"}, peer="10.0.0.1"
+    )
+    assert resolve_client_ip(forged, proxies) == "203.0.113.5"
+
+    # A bad token stops the walk at the trusted hop (fail closed).
+    bad = _request({"X-Forwarded-For": "not-an-ip"}, peer="10.0.0.1")
+    assert resolve_client_ip(bad, proxies) == "10.0.0.1"
+
+    # Untrusted peer: headers are ignored.
+    direct = _request(
+        {"X-Real-IP": "203.0.113.5", "X-Forwarded-For": "203.0.113.5"},
+        peer="203.0.113.9",
+    )
+    assert resolve_client_ip(direct, proxies) == "203.0.113.9"
+
+    # Empty trust list: headers are ignored even from a private peer.
+    assert resolve_client_ip(spoofed, ()) == "10.0.0.1"
 
 
 def test_health_stays_public() -> None:
@@ -345,6 +435,36 @@ def test_env_config_rejects_unusable_credentials(monkeypatch) -> None:
     config = AuthConfig.from_env()
     assert config.username == "admin"
     assert len(config.password) == 1024
+
+
+def test_env_config_parses_trusted_proxies(monkeypatch) -> None:
+    monkeypatch.setenv("LAKEGEN_AUTH_USERNAME", "admin")
+    monkeypatch.setenv("LAKEGEN_AUTH_PASSWORD", "password")
+    monkeypatch.setenv("LAKEGEN_AUTH_SECRET", "s3cret")
+    monkeypatch.delenv("LAKEGEN_TRUSTED_PROXIES", raising=False)
+    assert AuthConfig.from_env().trusted_proxies == ()
+
+    monkeypatch.setenv("LAKEGEN_TRUSTED_PROXIES", " 10.0.0.0/8 , 172.28.0.0/16 , ")
+    networks = AuthConfig.from_env().trusted_proxies
+    assert len(networks) == 2
+    assert str(networks[0]) == "10.0.0.0/8"
+    assert str(networks[1]) == "172.28.0.0/16"
+
+    monkeypatch.setenv("LAKEGEN_TRUSTED_PROXIES", "10.0.0.1")
+    assert str(AuthConfig.from_env().trusted_proxies[0]) == "10.0.0.1/32"
+
+    monkeypatch.setenv("LAKEGEN_TRUSTED_PROXIES", "10.0.0.0/8, nope")
+    with pytest.raises(RuntimeError, match="LAKEGEN_TRUSTED_PROXIES"):
+        AuthConfig.from_env()
+
+
+def test_default_app_requires_database(monkeypatch) -> None:
+    monkeypatch.setenv("LAKEGEN_AUTH_USERNAME", "admin")
+    monkeypatch.setenv("LAKEGEN_AUTH_PASSWORD", "password")
+    monkeypatch.setenv("LAKEGEN_AUTH_SECRET", "s3cret")
+    monkeypatch.setenv("LAKEGEN_DATABASE_URL", "")
+    with pytest.raises(RuntimeError, match="LAKEGEN_DATABASE_URL"):
+        create_app(cors_origins=[])
 
 
 def test_default_app_uses_env_auth(monkeypatch) -> None:

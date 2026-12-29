@@ -106,6 +106,11 @@ Login uses one shared account. Docker Compose supplies local defaults
 | `LAKEGEN_AUTH_PASSWORD` | Yes | Sign-in password. |
 | `LAKEGEN_AUTH_SECRET` | Yes | Random secret that signs the session cookie. |
 | `LAKEGEN_AUTH_COOKIE_SECURE` | No | Set `true` when the site is served over HTTPS. Defaults to `false`. |
+| `LAKEGEN_TRUSTED_PROXIES` | No | Comma-separated IPs or CIDR ranges of reverse proxies whose `X-Real-IP` / `X-Forwarded-For` headers are trusted for login throttling. Empty means trust no proxy. Docker Compose sets `172.28.0.0/16` for its nginx container. |
+
+The API also requires `LAKEGEN_DATABASE_URL`. It fails at startup if the
+database is not configured or cannot be reached. Docker Compose sets it for
+the `api` service.
 
 **3. Start LakeGen**
 

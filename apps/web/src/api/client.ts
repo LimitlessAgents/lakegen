@@ -4,6 +4,7 @@ import type {
   CatalogResponse,
   CreateSessionResponse,
   ErrorBody,
+  MeResponse,
   SessionResponse,
 } from './types';
 
@@ -14,6 +15,20 @@ export class ApiError extends Error {
   ) {
     super(body?.message ?? `Request failed (${status})`);
     this.name = 'ApiError';
+  }
+}
+
+type UnauthorizedHandler = () => void;
+let unauthorizedHandler: UnauthorizedHandler | null = null;
+
+export function setUnauthorizedHandler(handler: UnauthorizedHandler | null): void {
+  unauthorizedHandler = handler;
+}
+
+/** Call the session-expired handler for a failed protected request. */
+export function handleUnauthorized(path: string, status: number): void {
+  if (status === 401 && !path.startsWith('/v1/auth/')) {
+    unauthorizedHandler?.();
   }
 }
 
@@ -35,6 +50,7 @@ async function request<T>(
 ): Promise<T> {
   const response = await fetch(path, {
     ...init,
+    credentials: 'same-origin',
     headers: {
       Accept: 'application/json',
       ...(init.body ? { 'Content-Type': 'application/json' } : {}),
@@ -42,12 +58,28 @@ async function request<T>(
     },
   });
   if (!response.ok) {
+    if (response.status === 401) handleUnauthorized(path, response.status);
     throw await parseError(response);
   }
   if (response.status === 204) {
     return undefined as T;
   }
   return (await response.json()) as T;
+}
+
+export function fetchMe(): Promise<MeResponse> {
+  return request('/v1/auth/me');
+}
+
+export function login(username: string, password: string): Promise<MeResponse> {
+  return request('/v1/auth/login', {
+    method: 'POST',
+    body: JSON.stringify({ username, password }),
+  });
+}
+
+export function logout(): Promise<void> {
+  return request('/v1/auth/logout', { method: 'POST' });
 }
 
 export function listCatalogs(): Promise<CatalogResponse[]> {

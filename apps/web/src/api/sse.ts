@@ -1,5 +1,5 @@
 import type { ErrorBody, TurnRequest } from './types';
-import { ApiError } from './client';
+import { ApiError, handleUnauthorized } from './client';
 
 export type StreamEvent =
   | { type: 'text_delta'; data: { text: string } }
@@ -26,19 +26,19 @@ export async function runTurn(
   onEvent: (event: StreamEvent) => void,
   signal?: AbortSignal,
 ): Promise<TurnStreamResult> {
-  const response = await fetch(
-    `/v1/sessions/${encodeURIComponent(sessionId)}/turns`,
-    {
-      method: 'POST',
-      headers: {
-        Accept: 'text/event-stream',
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify(body),
-      signal,
+  const path = `/v1/sessions/${encodeURIComponent(sessionId)}/turns`;
+  const response = await fetch(path, {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers: {
+      Accept: 'text/event-stream',
+      'Content-Type': 'application/json',
     },
-  );
+    body: JSON.stringify(body),
+    signal,
+  });
   if (!response.ok) {
+    if (response.status === 401) handleUnauthorized(path, response.status);
     let parsed: ErrorBody | null = null;
     try {
       parsed = (await response.json()) as ErrorBody;

@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, Request, Response, status
 from fastapi.responses import JSONResponse
 
 from lakegen.api.auth.authenticator import Principal
+from lakegen.api.auth.client_ip import resolve_client_ip
 from lakegen.api.auth.cookie import CookieAuth
 from lakegen.api.deps import get_auth_service, require_principal
 from lakegen.api.errors import error_response
@@ -21,21 +22,12 @@ router = APIRouter(
 )
 
 
-def _client_ip(request: Request) -> str:
-    real_ip = request.headers.get("x-real-ip")
-    if real_ip:
-        return real_ip.strip()
-    forwarded = request.headers.get("x-forwarded-for")
-    if forwarded:
-        first = forwarded.split(",")[0].strip()
-        if first:
-            return first
-    return request.client.host if request.client is not None else "unknown"
-
-
-def _throttle_keys(request: Request, username: str) -> tuple[tuple[object, ...], ...]:
+def _throttle_keys(
+    request: Request, auth: CookieAuth, username: str
+) -> tuple[tuple[object, ...], ...]:
     # Both keys include the client, so one client cannot block other clients.
-    ip = _client_ip(request)
+    # The client address trusts forwarded headers only from trusted proxies.
+    ip = resolve_client_ip(request, auth.config.trusted_proxies)
     return (("ip", ip), ("pair", ip, username))
 
 
@@ -46,7 +38,7 @@ def login(
     response: Response,
     auth: CookieAuth = Depends(get_auth_service),
 ) -> MeResponse | JSONResponse:
-    keys = _throttle_keys(request, body.username)
+    keys = _throttle_keys(request, auth, body.username)
     wait = auth.throttle.retry_after(*keys)
     if wait > 0:
         return error_response(
