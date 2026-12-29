@@ -1,4 +1,5 @@
 import os
+import threading
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from pathlib import Path
@@ -6,10 +7,29 @@ from pathlib import Path
 import psycopg
 from psycopg import sql
 from psycopg.rows import dict_row
+from psycopg_pool import ConnectionPool, PoolClosed, PoolTimeout
 
+from lakegen.core.error.base import BaseError
+from lakegen.core.error.code import ErrorCode
 from lakegen.core.persistence.migrations import migrate
 
 _SCHEMA_PATH = Path(__file__).with_name("schema")
+_DEFAULT_POOL_MIN_SIZE = 1
+_DEFAULT_POOL_MAX_SIZE = 10
+_DEFAULT_POOL_TIMEOUT = 30
+
+
+def _pool_setting(name: str, default: int) -> int:
+    raw = os.environ.get(name)
+    if raw is None:
+        return default
+    try:
+        value = int(raw)
+    except ValueError:
+        raise ValueError(f"{name} must be an integer.") from None
+    if value < 1:
+        raise ValueError(f"{name} must be at least 1.")
+    return value
 
 
 def _statements(sql_text: str) -> list[str]:
@@ -34,6 +54,9 @@ class PostgresPersistence:
         host_url: str | None = None,
     ) -> None:
         self._host_url = host_url
+        self._pool: ConnectionPool | None = None
+        self._pool_url: str | None = None
+        self._pool_lock = threading.Lock()
 
     @property
     def url(self) -> str | None:
@@ -43,16 +66,72 @@ class PostgresPersistence:
     def configured(self) -> bool:
         return bool(self.url)
 
+    def _get_pool(self, url: str) -> ConnectionPool:
+        with self._pool_lock:
+            if self._pool is not None and self._pool_url == url:
+                return self._pool
+
+            min_size = _pool_setting(
+                "LAKEGEN_DATABASE_POOL_MIN_SIZE", _DEFAULT_POOL_MIN_SIZE
+            )
+            max_size = _pool_setting(
+                "LAKEGEN_DATABASE_POOL_MAX_SIZE", _DEFAULT_POOL_MAX_SIZE
+            )
+            timeout = _pool_setting(
+                "LAKEGEN_DATABASE_POOL_TIMEOUT", _DEFAULT_POOL_TIMEOUT
+            )
+            if min_size > max_size:
+                raise ValueError(
+                    "LAKEGEN_DATABASE_POOL_MIN_SIZE must not exceed "
+                    "LAKEGEN_DATABASE_POOL_MAX_SIZE."
+                )
+
+            if self._pool is not None:
+                self._pool.close()
+                self._pool = None
+                self._pool_url = None
+            self._pool = ConnectionPool(
+                url,
+                min_size=min_size,
+                max_size=max_size,
+                timeout=timeout,
+                open=True,
+            )
+            self._pool_url = url
+            return self._pool
+
+    def close(self) -> None:
+        """Close and forget the connection pool, if one was opened."""
+        with self._pool_lock:
+            if self._pool is not None:
+                self._pool.close()
+                self._pool = None
+                self._pool_url = None
+
     @contextmanager
     def transaction(self) -> Iterator[psycopg.Connection]:
         """Yield one connection that commits or rolls back as a unit."""
-        if not self.url:
+        url = self.url
+        if not url:
             raise RuntimeError(
                 "PostgreSQL persistence is not configured; set LAKEGEN_DATABASE_URL."
             )
 
-        with psycopg.connect(self.url) as connection:
-            yield connection
+        try:
+            with self._get_pool(url).connection() as connection:
+                yield connection
+        except PoolTimeout as error:
+            raise BaseError(
+                ErrorCode.UNAVAILABLE,
+                "The database connection pool is busy. Try again in a moment.",
+                is_retryable=True,
+            ) from error
+        except PoolClosed as error:
+            raise BaseError(
+                ErrorCode.UNAVAILABLE,
+                "The database connection pool is closed.",
+                is_retryable=True,
+            ) from error
 
     def ensure_schema(self) -> None:
         """Apply migrations and schema files in order. Call at process startup."""

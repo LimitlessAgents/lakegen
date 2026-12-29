@@ -722,3 +722,10 @@ def test_list_turns_session_not_found_has_specific_code(
         "code": ErrorCode.SESSION_NOT_FOUND.value,
         "message": "Session 'missing' not found.",
     }
+
+
+def test_app_shutdown_closes_persistence_pool(client: TestClient, mocker) -> None:
+    close = mocker.patch("lakegen.api.app.persistence.close")
+    with TestClient(client.app):
+        pass
+    close.assert_called_once_with()

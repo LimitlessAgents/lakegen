@@ -5,8 +5,11 @@ from lakegen.core.persistence.migrations import migrate
 
 
 def main() -> None:
-    with persistence.transaction() as connection:
-        migrate(connection)
+    try:
+        with persistence.transaction() as connection:
+            migrate(connection)
+    finally:
+        persistence.close()
 
 
 if __name__ == "__main__":

@@ -188,13 +188,17 @@ def test_unexpected_loop_failure_logs_once_through_real_runner(caplog) -> None:
     assert "RuntimeError" in caplog.text
 
 
-def _connect_ok_then_fail(secret: str) -> MagicMock:
+def _pool_ok_then_fail(secret: str) -> MagicMock:
     """Let the latest-id lookup succeed, then fail the following write."""
     connection = MagicMock()
-    connection.__enter__.return_value = connection
     cursor = connection.cursor.return_value.__enter__.return_value
     cursor.fetchone.return_value = {"id": 9}
-    return MagicMock(side_effect=[connection, RuntimeError(f"save failed: {secret}")])
+    context = MagicMock()
+    context.__enter__.return_value = connection
+    context.__exit__.return_value = False
+    pool = MagicMock()
+    pool.connection.side_effect = [context, RuntimeError(f"save failed: {secret}")]
+    return MagicMock(return_value=pool)
 
 
 def _turn_log_records(caplog) -> list[logging.LogRecord]:
@@ -217,8 +221,8 @@ def test_save_failure_logs_once_at_turn_boundary_through_real_runner(
     caplog.set_level(logging.ERROR)
     secret = "SECRET DB FAILURE"
     monkeypatch.setattr(
-        "lakegen.core.persistence.postgres.psycopg.connect",
-        _connect_ok_then_fail(secret),
+        "lakegen.core.persistence.postgres.ConnectionPool",
+        _pool_ok_then_fail(secret),
     )
 
     class _SuccessfulRouter:
@@ -261,8 +265,8 @@ def test_crashed_turn_save_failure_keeps_original_error_in_log_chain(
     secret = "SECRET PROVIDER FAILURE"
     provider_error = ValueError(f"provider crashed: {secret}")
     monkeypatch.setattr(
-        "lakegen.core.persistence.postgres.psycopg.connect",
-        _connect_ok_then_fail(secret),
+        "lakegen.core.persistence.postgres.ConnectionPool",
+        _pool_ok_then_fail(secret),
     )
 
     class _CrashingRouter:
@@ -301,7 +305,7 @@ def test_catalog_db_failure_returns_safe_500_without_app_log(
     caplog.set_level(logging.ERROR)
     secret = "SECRET DB FAILURE"
     monkeypatch.setattr(
-        "lakegen.core.persistence.postgres.psycopg.connect",
+        "lakegen.core.persistence.postgres.ConnectionPool",
         MagicMock(side_effect=RuntimeError(f"database unavailable: {secret}")),
     )
     service = CatalogService(
