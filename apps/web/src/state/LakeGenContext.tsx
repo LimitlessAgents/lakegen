@@ -262,6 +262,22 @@ export function LakeGenProvider({ children }: { children: React.ReactNode }) {
   const historyAbortRef = useRef<AbortController | null>(null);
   const pendingSessionRef = useRef<Map<string, Promise<string>>>(new Map());
   const abortsRef = useRef(new Map<string, AbortController>());
+  const mountedRef = useRef(true);
+
+  // The provider unmounts on sign-out. Stop every active stream and history
+  // request so the server stops generating replies for a session nobody sees.
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      for (const controller of abortsRef.current.values()) controller.abort();
+      abortsRef.current.clear();
+      historyAbortRef.current?.abort();
+      historyAbortRef.current = null;
+      historyMoreAbortRef.current?.abort();
+      historyMoreAbortRef.current = null;
+    };
+  }, []);
 
   const activeConversation = activeConversationId ? conversations[activeConversationId] : undefined;
   const messages = activeConversation?.messages ?? EMPTY_MESSAGES;
@@ -662,6 +678,7 @@ export function LakeGenProvider({ children }: { children: React.ReactNode }) {
 
     const promise = createSession()
       .then(({ id }) => {
+        if (!mountedRef.current) return id;
         updateConversations((current) => {
           const currentConversation = current[conversationId];
           if (!currentConversation) return current;
@@ -904,6 +921,7 @@ export function LakeGenProvider({ children }: { children: React.ReactNode }) {
       try {
         sessionId = await ensureSession(conversation.id);
       } catch (err) {
+        if (!mountedRef.current) return true;
         const message = err instanceof Error ? err.message : 'Could not start a conversation.';
         setSendError(message);
         notify({ tone: 'error', message });
@@ -922,13 +940,19 @@ export function LakeGenProvider({ children }: { children: React.ReactNode }) {
         return true;
       }
 
+      // The provider unmounted while the session was being created. Do not
+      // start a stream for a provider that no longer exists.
+      if (!mountedRef.current) return true;
+
       setSendError(null);
       const controller = new AbortController();
       abortsRef.current.set(conversation.id, controller);
 
       const expireSession = () => {
         updateConversation(conversation.id, (current) => ({ ...current, sessionId: null }));
-        notify({ tone: 'info', message: 'The agent session expired. Retry the request to continue.' });
+        if (mountedRef.current) {
+          notify({ tone: 'info', message: 'The agent session expired. Retry the request to continue.' });
+        }
       };
 
       try {
@@ -940,6 +964,7 @@ export function LakeGenProvider({ children }: { children: React.ReactNode }) {
             catalog_name: catalogName,
           },
           (event) => {
+            if (!mountedRef.current) return;
             if (event.type === 'text_delta') {
               patchAssistant(conversation.id, assistantId, (m) => ({
                 ...m,

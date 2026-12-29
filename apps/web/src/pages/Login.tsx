@@ -31,6 +31,7 @@ export function Login() {
     from?.pathname && from.pathname !== '/login'
       ? `${from.pathname}${from.search ?? ''}`
       : '/agent';
+  const checking = status === 'checking';
 
   if (status === 'authenticated') {
     return <Navigate to={target} replace />;
@@ -49,6 +50,7 @@ export function Login() {
       const message = err instanceof Error ? err.message : 'Could not sign in. Try again.';
       setError(message);
       notify({ tone: 'error', message });
+    } finally {
       setSubmitting(false);
     }
   }
@@ -78,64 +80,74 @@ export function Login() {
           <span className="text-[18px] font-semibold tracking-[-0.01em] text-ink">LakeGen</span>
         </div>
 
-        <div className="mt-6 rounded-xl border border-line bg-panel p-6 shadow-raised sm:p-7">
-          <h1 className="text-[17px] font-semibold tracking-[-0.01em] text-ink">Sign in</h1>
+        {checking ? (
+          <div
+            role="status"
+            aria-live="polite"
+            className="mt-7 flex items-center justify-center gap-2 text-[13px] text-ink-muted"
+          >
+            <Loader2Icon className="h-4 w-4 animate-spin" strokeWidth={2} />
+            <span>Checking your session…</span>
+          </div>
+        ) : (
+          <div className="mt-6 rounded-xl border border-line bg-panel p-6 shadow-raised sm:p-7">
+            <h1 className="text-[17px] font-semibold tracking-[-0.01em] text-ink">Sign in</h1>
 
-          <form onSubmit={handleSubmit} className="mt-5">
-            <div className="space-y-3.5">
-              <Field
-                label="Username"
-                value={username}
-                onChange={setUsername}
-                placeholder="Enter your username"
-                autoComplete="username"
-                autoFocus
-                required
-              />
-              <Field
-                label="Password"
-                value={password}
-                onChange={setPassword}
-                placeholder="Enter your password"
-                secret
-                autoComplete="current-password"
-                required
-              />
-            </div>
+            <form onSubmit={handleSubmit} className="mt-5">
+              <div className="space-y-3.5">
+                <Field
+                  label="Username"
+                  value={username}
+                  onChange={setUsername}
+                  placeholder="Enter your username"
+                  autoComplete="username"
+                  autoFocus
+                  required
+                />
+                <Field
+                  label="Password"
+                  value={password}
+                  onChange={setPassword}
+                  placeholder="Enter your password"
+                  secret
+                  autoComplete="current-password"
+                  required
+                />
+              </div>
 
-            <AnimatePresence initial={false}>
-              {error && (
-                <motion.div
-                  key="login-error"
-                  initial={reduceMotion ? false : { opacity: 0, height: 0 }}
-                  animate={{ opacity: 1, height: 'auto' }}
-                  exit={{ opacity: 0, height: 0 }}
-                  transition={{ duration: 0.18, ease: 'easeOut' }}
-                  className="overflow-hidden"
-                >
-                  <div
-                    role="alert"
-                    className="mt-3.5 flex items-start gap-2 rounded-md border border-err-border bg-err-soft px-3 py-2 text-[12.5px] leading-snug text-err-strong"
+              <AnimatePresence initial={false}>
+                {error && (
+                  <motion.div
+                    key="login-error"
+                    initial={reduceMotion ? false : { opacity: 0, height: 0 }}
+                    animate={{ opacity: 1, height: 'auto' }}
+                    exit={{ opacity: 0, height: 0 }}
+                    transition={{ duration: 0.18, ease: 'easeOut' }}
+                    className="overflow-hidden"
                   >
-                    <AlertCircleIcon className="mt-0.5 h-3.5 w-3.5 shrink-0" strokeWidth={2} />
-                    <span>{error}</span>
-                  </div>
-                </motion.div>
-              )}
-            </AnimatePresence>
+                    <div
+                      role="alert"
+                      className="mt-3.5 flex items-start gap-2 rounded-md border border-err-border bg-err-soft px-3 py-2 text-[12.5px] leading-snug text-err-strong"
+                    >
+                      <AlertCircleIcon className="mt-0.5 h-3.5 w-3.5 shrink-0" strokeWidth={2} />
+                      <span>{error}</span>
+                    </div>
+                  </motion.div>
+                )}
+              </AnimatePresence>
 
-            <Button
-              type="submit"
-              variant="primary"
-              disabled={submitting}
-              className="mt-5 !h-9 w-full"
-            >
-              {submitting && <Loader2Icon className="h-3.5 w-3.5 animate-spin" strokeWidth={2} />}
-              {submitting ? 'Signing in…' : 'Sign in'}
-            </Button>
-          </form>
-        </div>
-
+              <Button
+                type="submit"
+                variant="primary"
+                disabled={submitting}
+                className="mt-5 !h-9 w-full"
+              >
+                {submitting && <Loader2Icon className="h-3.5 w-3.5 animate-spin" strokeWidth={2} />}
+                {submitting ? 'Signing in…' : 'Sign in'}
+              </Button>
+            </form>
+          </div>
+        )}
       </motion.div>
     </main>
   );

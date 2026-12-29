@@ -12,11 +12,15 @@ export class ApiError extends Error {
   constructor(
     readonly status: number,
     readonly body: ErrorBody | null,
+    message?: string,
   ) {
-    super(body?.message ?? `Request failed (${status})`);
+    super(message ?? body?.message ?? `Request failed (${status})`);
     this.name = 'ApiError';
   }
 }
+
+/** Stop waiting after this long so a stuck connection cannot hang the UI. */
+const REQUEST_TIMEOUT_MS = 10_000;
 
 type UnauthorizedHandler = () => void;
 let unauthorizedHandler: UnauthorizedHandler | null = null;
@@ -48,15 +52,43 @@ async function request<T>(
   path: string,
   init: RequestInit = {},
 ): Promise<T> {
-  const response = await fetch(path, {
-    ...init,
-    credentials: 'same-origin',
-    headers: {
-      Accept: 'application/json',
-      ...(init.body ? { 'Content-Type': 'application/json' } : {}),
-      ...init.headers,
-    },
-  });
+  const controller = new AbortController();
+  const externalSignal = init.signal;
+  const abortFromExternal = () => controller.abort();
+  externalSignal?.addEventListener('abort', abortFromExternal);
+  let timedOut = false;
+  const timer = window.setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, REQUEST_TIMEOUT_MS);
+
+  let response: Response;
+  try {
+    response = await fetch(path, {
+      ...init,
+      signal: controller.signal,
+      credentials: 'same-origin',
+      headers: {
+        Accept: 'application/json',
+        ...(init.body ? { 'Content-Type': 'application/json' } : {}),
+        ...init.headers,
+      },
+    });
+  } catch (error) {
+    if (externalSignal?.aborted) throw error;
+    if (timedOut) {
+      throw new ApiError(
+        0,
+        null,
+        'The server is not responding. Try again in a moment.',
+      );
+    }
+    throw new ApiError(0, null, 'Cannot reach the server. Try again in a moment.');
+  } finally {
+    window.clearTimeout(timer);
+    externalSignal?.removeEventListener('abort', abortFromExternal);
+  }
+
   if (!response.ok) {
     if (response.status === 401) handleUnauthorized(path, response.status);
     throw await parseError(response);

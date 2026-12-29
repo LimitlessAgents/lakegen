@@ -34,17 +34,21 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [username, setUsername] = useState<string | null>(null);
   const statusRef = useRef<AuthStatus>(status);
   statusRef.current = status;
+  // Bumped when a login starts, so the initial session check cannot override
+  // its result if its response arrives late.
+  const authEpochRef = useRef(0);
 
   useEffect(() => {
     let active = true;
+    const epoch = authEpochRef.current;
     fetchMe()
       .then((me) => {
-        if (!active) return;
+        if (!active || authEpochRef.current !== epoch) return;
         setUsername(me.username);
         setStatus('authenticated');
       })
       .catch(() => {
-        if (active) setStatus('unauthenticated');
+        if (active && authEpochRef.current === epoch) setStatus('unauthenticated');
       });
     return () => {
       active = false;
@@ -64,6 +68,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [notify]);
 
   const login = useCallback(async (name: string, password: string): Promise<void> => {
+    authEpochRef.current += 1;
     const me: MeResponse = await loginRequest(name, password);
     setUsername(me.username);
     setStatus('authenticated');
