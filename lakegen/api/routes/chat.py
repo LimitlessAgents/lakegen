@@ -18,7 +18,7 @@ from lakegen.api.deps import (
     get_app_state,
     require_principal,
 )
-from lakegen.api.errors import error_body_for, error_body_for_code
+from lakegen.api.errors import error_body_for, error_body_for_code, http_status_for
 from lakegen.api.responses import SERVICE_ERROR_RESPONSES
 from lakegen.api.run.runner import AgentEvent, AgentEventType, AgentRunner
 from lakegen.api.schema import TurnRequest
@@ -95,6 +95,18 @@ async def run_turn(
                 cancel_event=cancel_event,
             )
         except BaseError as exc:
+            # The client only receives the safe public message; log the code and
+            # details for server-side failures so the real cause is visible in
+            # server logs. Client errors (4xx) are expected and not logged.
+            if http_status_for(exc.code) >= 500:
+                logger.warning(
+                    "Turn failed for session %s: %s %s details=%s cause=%s",
+                    session_id,
+                    exc.code.value,
+                    exc.message,
+                    exc.details,
+                    type(exc.__cause__).__name__ if exc.__cause__ else None,
+                )
             emit(
                 AgentEvent(
                     type=AgentEventType.ERROR,
