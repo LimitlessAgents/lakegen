@@ -33,8 +33,10 @@ def _client_ip(request: Request) -> str:
     return request.client.host if request.client is not None else "unknown"
 
 
-def _throttle_keys(request: Request, username: str) -> tuple[str, str]:
-    return (f"ip:{_client_ip(request)}", f"user:{username}")
+def _throttle_keys(request: Request, username: str) -> tuple[tuple[object, ...], ...]:
+    # Both keys include the client, so one client cannot block other clients.
+    ip = _client_ip(request)
+    return (("ip", ip), ("pair", ip, username))
 
 
 @router.post("/login", response_model=MeResponse)

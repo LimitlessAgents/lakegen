@@ -114,6 +114,28 @@ def test_throttle_blocks_after_five_failures_then_recovers() -> None:
     assert throttle.retry_after(key) == 0
 
 
+def test_throttle_sweeps_expired_keys_without_reuse() -> None:
+    now = [100.0]
+    throttle = LoginThrottle(clock=lambda: now[0])
+    for index in range(10):
+        throttle.record_failure(("pair", "1.2.3.4", f"user{index}"))
+    assert len(throttle._failures) == 10
+    now[0] += 15 * 60
+    throttle.record_failure(("pair", "1.2.3.4", "fresh"))
+    assert list(throttle._failures) == [("pair", "1.2.3.4", "fresh")]
+
+
+def test_throttle_key_cap_evicts_oldest_key() -> None:
+    now = [100.0]
+    throttle = LoginThrottle(max_keys=3, clock=lambda: now[0])
+    for name in ("a", "b", "c", "d"):
+        now[0] += 1
+        throttle.record_failure(name)
+    assert len(throttle._failures) == 3
+    assert "a" not in throttle._failures
+    assert set(throttle._failures) == {"b", "c", "d"}
+
+
 def test_throttle_clear_resets_count() -> None:
     throttle = LoginThrottle(clock=lambda: 100.0)
     key = "ip:1.2.3.4"
@@ -229,6 +251,30 @@ def test_login_throttle_returns_429_on_sixth_attempt() -> None:
     assert int(res.headers["Retry-After"]) > 0
 
 
+def test_one_client_lockout_does_not_block_other_clients() -> None:
+    auth = CookieAuth(_config(), clock=lambda: 1_000.0)
+    client = _client(auth)
+    for _ in range(5):
+        res = client.post(
+            "/v1/auth/login",
+            json={"username": "admin", "password": "wrong"},
+            headers={"X-Real-IP": "1.1.1.1"},
+        )
+        assert res.status_code == 401
+    blocked = client.post(
+        "/v1/auth/login",
+        json={"username": "admin", "password": "password"},
+        headers={"X-Real-IP": "1.1.1.1"},
+    )
+    assert blocked.status_code == 429
+    other = client.post(
+        "/v1/auth/login",
+        json={"username": "admin", "password": "password"},
+        headers={"X-Real-IP": "2.2.2.2"},
+    )
+    assert other.status_code == 200
+
+
 def test_health_stays_public() -> None:
     auth = CookieAuth(_config(), clock=lambda: 1_000.0)
     client = _client(auth)
@@ -275,6 +321,30 @@ def test_env_config_reads_secret_and_secure_flag(monkeypatch) -> None:
 
     monkeypatch.setenv("LAKEGEN_AUTH_COOKIE_SECURE", "false")
     assert AuthConfig.from_env().cookie_secure is False
+
+
+def test_env_config_rejects_unusable_credentials(monkeypatch) -> None:
+    monkeypatch.setenv("LAKEGEN_AUTH_USERNAME", "admin")
+    monkeypatch.setenv("LAKEGEN_AUTH_PASSWORD", "password")
+    monkeypatch.setenv("LAKEGEN_AUTH_SECRET", "s3cret")
+
+    monkeypatch.setenv("LAKEGEN_AUTH_USERNAME", "   ")
+    with pytest.raises(RuntimeError, match="LAKEGEN_AUTH_USERNAME"):
+        AuthConfig.from_env()
+
+    monkeypatch.setenv("LAKEGEN_AUTH_USERNAME", "a" * 201)
+    with pytest.raises(RuntimeError, match="LAKEGEN_AUTH_USERNAME"):
+        AuthConfig.from_env()
+
+    monkeypatch.setenv("LAKEGEN_AUTH_USERNAME", " admin ")
+    monkeypatch.setenv("LAKEGEN_AUTH_PASSWORD", "p" * 1025)
+    with pytest.raises(RuntimeError, match="LAKEGEN_AUTH_PASSWORD"):
+        AuthConfig.from_env()
+
+    monkeypatch.setenv("LAKEGEN_AUTH_PASSWORD", "p" * 1024)
+    config = AuthConfig.from_env()
+    assert config.username == "admin"
+    assert len(config.password) == 1024
 
 
 def test_default_app_uses_env_auth(monkeypatch) -> None:

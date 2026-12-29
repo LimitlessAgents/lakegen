@@ -12,6 +12,8 @@ ENV_COOKIE_SECURE = "LAKEGEN_AUTH_COOKIE_SECURE"
 
 COOKIE_NAME = "lakegen_auth"
 TOKEN_TTL_SECONDS = 7 * 24 * 60 * 60
+USERNAME_MAX_LENGTH = 200
+PASSWORD_MAX_LENGTH = 1024
 _MAX_FAILURES = 5
 _FAILURE_WINDOW_SECONDS = 15 * 60
 
@@ -48,11 +50,24 @@ class AuthConfig:
             raise RuntimeError(
                 f"Missing required auth environment variable(s): {names}."
             )
+        # Login requests strip the username, so strip it here too.
+        # Password and secret stay exact; spaces can be part of them.
+        username = os.environ[ENV_USERNAME].strip()
+        password = os.environ[ENV_PASSWORD]
+        secret = os.environ[ENV_SECRET]
+        # Reject settings that no login request could ever match.
+        if not 1 <= len(username) <= USERNAME_MAX_LENGTH:
+            raise RuntimeError(
+                f"{ENV_USERNAME} must be 1 to {USERNAME_MAX_LENGTH} characters "
+                "after trimming spaces."
+            )
+        if not 1 <= len(password) <= PASSWORD_MAX_LENGTH:
+            raise RuntimeError(
+                f"{ENV_PASSWORD} must be 1 to {PASSWORD_MAX_LENGTH} characters."
+            )
         return cls(
-            # Login requests strip the username, so strip it here too.
-            # Password and secret stay exact; spaces can be part of them.
-            username=os.environ[ENV_USERNAME].strip(),
-            password=os.environ[ENV_PASSWORD],
-            secret=os.environ[ENV_SECRET],
+            username=username,
+            password=password,
+            secret=secret,
             cookie_secure=_parse_bool(os.environ.get(ENV_COOKIE_SECURE, "false")),
         )
