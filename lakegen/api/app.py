@@ -27,9 +27,12 @@ _app: FastAPI | None = None
 async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
     logger.info("LakeGen API ready.")
     yield
-    # Spans are exported in batches; anything still buffered is lost when the
-    # process exits without a flush.
-    tracing.flush()
+    try:
+        # Spans are exported in batches; anything still buffered is lost when
+        # the process exits without a flush.
+        tracing.flush()
+    finally:
+        persistence.close()
 
 
 def create_app(
