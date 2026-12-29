@@ -5,9 +5,9 @@ import json
 import logging
 import threading
 from collections.abc import AsyncIterator
-from queue import Empty, Queue
 from typing import Annotated
 
+import anyio
 from fastapi import APIRouter, Depends, Query, Request
 from sse_starlette.sse import EventSourceResponse
 
@@ -63,58 +63,70 @@ async def run_turn(
     agent_runner: AgentRunner = Depends(get_agent_runner),
     state: AppState = Depends(get_app_state),
 ) -> EventSourceResponse:
-    # Sync queue so worker-thread on_event callbacks and the async sentinel
-    # share one ordered channel (asyncio.Queue + call_soon_threadsafe races).
-    events: Queue[AgentEvent | None] = Queue()
+    loop = asyncio.get_running_loop()
+    events: asyncio.Queue[AgentEvent | None] = asyncio.Queue()
     cancel_event = threading.Event()
     sem = _get_turn_semaphore(state.max_in_flight_turns)
+
+    def emit(item: AgentEvent | None) -> None:
+        # Every put goes through the loop so ordering is preserved.
+        try:
+            loop.call_soon_threadsafe(events.put_nowait, item)
+        except RuntimeError:
+            # The loop closed while the worker was finishing; nobody is listening.
+            pass
 
     def on_event(event: AgentEvent) -> None:
         if cancel_event.is_set():
             return
-        events.put(event)
+        emit(event)
+
+    def run_turn_sync() -> None:
+        try:
+            agent_runner.run_turn(
+                session_id,
+                body.text,
+                owner_id=principal.id,
+                catalog_name=body.catalog_name,
+                model=body.model,
+                provider=body.provider,
+                context_window=body.context_window,
+                on_event=on_event,
+                cancel_event=cancel_event,
+            )
+        except BaseError as exc:
+            emit(
+                AgentEvent(
+                    type=AgentEventType.ERROR,
+                    data=error_body_for(exc).model_dump(mode="json"),
+                )
+            )
+        except Exception as error:
+            logger.error(
+                "Unexpected error while running a turn for session %s.",
+                session_id,
+                exc_info=error,
+            )
+            emit(
+                AgentEvent(
+                    type=AgentEventType.ERROR,
+                    data=error_body_for_code(
+                        ErrorCode.INTERNAL,
+                        "An unexpected error occurred.",
+                    ).model_dump(mode="json"),
+                )
+            )
 
     async def run_in_background() -> None:
-        await sem.acquire()
         try:
+            await sem.acquire()
             try:
-                await asyncio.to_thread(
-                    agent_runner.run_turn,
-                    session_id,
-                    body.text,
-                    owner_id=principal.id,
-                    catalog_name=body.catalog_name,
-                    model=body.model,
-                    provider=body.provider,
-                    context_window=body.context_window,
-                    on_event=on_event,
-                    cancel_event=cancel_event,
-                )
-            except BaseError as exc:
-                events.put(
-                    AgentEvent(
-                        type=AgentEventType.ERROR,
-                        data=error_body_for(exc).model_dump(mode="json"),
-                    )
-                )
-            except Exception as error:
-                logger.error(
-                    "Unexpected error while running a turn for session %s.",
-                    session_id,
-                    exc_info=error,
-                )
-                events.put(
-                    AgentEvent(
-                        type=AgentEventType.ERROR,
-                        data=error_body_for_code(
-                            ErrorCode.INTERNAL,
-                            "An unexpected error occurred.",
-                        ).model_dump(mode="json"),
-                    )
-                )
+                if not cancel_event.is_set():
+                    await asyncio.to_thread(run_turn_sync)
+            finally:
+                sem.release()
         finally:
-            sem.release()
-            events.put(None)
+            emit(None)
 
     async def event_stream() -> AsyncIterator[dict[str, str]]:
         task = asyncio.create_task(run_in_background())
@@ -123,8 +135,9 @@ async def run_turn(
                 if await request.is_disconnected():
                     break
                 try:
-                    item = await asyncio.to_thread(events.get, True, _QUEUE_POLL_S)
-                except Empty:
+                    async with asyncio.timeout(_QUEUE_POLL_S):
+                        item = await events.get()
+                except TimeoutError:
                     continue
                 if item is None:
                     break
@@ -133,7 +146,8 @@ async def run_turn(
             # Cooperative cancel, then wait so the semaphore is not released
             # while the worker thread is still running.
             cancel_event.set()
-            await asyncio.shield(task)
+            with anyio.CancelScope(shield=True):
+                await asyncio.shield(task)
 
     return EventSourceResponse(event_stream())
 

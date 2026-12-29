@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import logging
 import threading
 from datetime import datetime
+from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
@@ -15,7 +17,9 @@ from lakegen.agent import AgentConfig, StopReason
 from lakegen.api.app import create_app
 from lakegen.api.auth.local import LocalAuth
 from lakegen.api.errors import code_for_http_status, error_body_for_code
+from lakegen.api.routes import chat as chat_routes
 from lakegen.api.run.runner import AgentEvent, AgentEventType, TurnResult
+from lakegen.api.schema import TurnRequest
 from lakegen.core.catalog.service import CatalogInfo
 from lakegen.core.error.base import BaseError
 from lakegen.core.error.code import ErrorCode
@@ -426,6 +430,62 @@ def test_turn_sse(client: TestClient, agent_runner: MagicMock) -> None:
     assert kwargs["context_window"] is None
 
 
+def test_turn_stream_wait_does_not_use_worker_threads(
+    client: TestClient, agent_runner: MagicMock, monkeypatch
+) -> None:
+    import asyncio
+    import time
+
+    real_to_thread = asyncio.to_thread
+    workers: list[object] = []
+
+    async def tracking(func, /, *args, **kwargs):
+        workers.append(func)
+        return await real_to_thread(func, *args, **kwargs)
+
+    monkeypatch.setattr(asyncio, "to_thread", tracking)
+
+    def _slow_turn(
+        session_id,
+        user_text,
+        *,
+        owner_id=None,
+        catalog_name=None,
+        model=None,
+        provider=None,
+        context_window=None,
+        on_event=None,
+        cancel_event=None,
+    ):
+        time.sleep(0.25)
+        on_event(AgentEvent(type=AgentEventType.TEXT_DELTA, data={"text": "hello"}))
+        on_event(
+            AgentEvent(
+                type=AgentEventType.TURN_DONE,
+                data={
+                    "final_message": "hello",
+                    "stop_reason": "completed",
+                    "model": "test-model",
+                    "provider": "openai",
+                    "context_window": 1000,
+                },
+            )
+        )
+
+    agent_runner.run_turn.side_effect = _slow_turn
+    with client.stream(
+        "POST",
+        f"/v1/sessions/{_SESSION_ID}/turns",
+        json={"text": "hi", "catalog_name": "prod"},
+    ) as res:
+        body = "".join(res.iter_text())
+
+    assert "event: text_delta" in body
+    assert "event: turn_done" in body
+    # Only the turn itself runs in a worker thread; waiting for events is async.
+    assert len(workers) == 1
+
+
 def test_turn_sse_error(client: TestClient, agent_runner: MagicMock, caplog) -> None:
     def _boom(*_a, **_k):
         raise BaseError(ErrorCode.SESSION_NOT_FOUND, "Session not found.")
@@ -722,6 +782,108 @@ def test_list_turns_session_not_found_has_specific_code(
         "code": ErrorCode.SESSION_NOT_FOUND.value,
         "message": "Session 'missing' not found.",
     }
+
+
+class _FakeRequest:
+    def __init__(self) -> None:
+        self.disconnected = False
+
+    async def is_disconnected(self) -> bool:
+        return self.disconnected
+
+
+async def _stream_turn(agent_runner, request: _FakeRequest):
+    return await chat_routes.run_turn(
+        _SESSION_ID,
+        TurnRequest(text="hi", catalog_name="prod"),
+        request,
+        SimpleNamespace(id="local"),
+        agent_runner,
+        SimpleNamespace(max_in_flight_turns=1),
+    )
+
+
+async def _consume_turn(response) -> None:
+    async for _chunk in response.body_iterator:
+        pass
+
+
+def test_disconnect_while_turn_running_keeps_slot_until_worker_exits(
+    monkeypatch,
+) -> None:
+    monkeypatch.setattr(chat_routes, "_turn_semaphore", None)
+    monkeypatch.setattr(chat_routes, "_turn_semaphore_limit", None)
+    monkeypatch.setattr(chat_routes, "_QUEUE_POLL_S", 0.01)
+    entered = threading.Event()
+    release = threading.Event()
+    cancel_events: list[threading.Event] = []
+
+    class Runner:
+        def run_turn(self, *_args, cancel_event: threading.Event, **_kwargs) -> None:
+            cancel_events.append(cancel_event)
+            entered.set()
+            assert release.wait(2)
+
+    async def scenario() -> None:
+        request = _FakeRequest()
+        response = await _stream_turn(Runner(), request)
+        task = asyncio.create_task(_consume_turn(response))
+        await asyncio.to_thread(entered.wait, 2)
+        request.disconnected = True
+        await asyncio.to_thread(cancel_events[0].wait, 2)
+
+        assert cancel_events[0].is_set()
+        assert not task.done()
+        semaphore = chat_routes._get_turn_semaphore(1)
+        assert semaphore.locked()
+
+        release.set()
+        await asyncio.wait_for(task, 2)
+        assert not semaphore.locked()
+
+    asyncio.run(scenario())
+
+
+def test_disconnect_while_waiting_for_capacity_never_runs_turn(monkeypatch) -> None:
+    monkeypatch.setattr(chat_routes, "_turn_semaphore", None)
+    monkeypatch.setattr(chat_routes, "_turn_semaphore_limit", None)
+    monkeypatch.setattr(chat_routes, "_QUEUE_POLL_S", 0.01)
+    entered = threading.Event()
+    release = threading.Event()
+    cancel_events: list[threading.Event] = []
+
+    class Runner:
+        def run_turn(self, *_args, cancel_event: threading.Event, **_kwargs) -> None:
+            cancel_events.append(cancel_event)
+            if len(cancel_events) == 1:
+                entered.set()
+                assert release.wait(2)
+
+    async def scenario() -> None:
+        first_request = _FakeRequest()
+        first = await _stream_turn(Runner(), first_request)
+        first_task = asyncio.create_task(_consume_turn(first))
+        await asyncio.to_thread(entered.wait, 2)
+
+        waiting_request = _FakeRequest()
+        waiting = await _stream_turn(Runner(), waiting_request)
+        waiting_task = asyncio.create_task(_consume_turn(waiting))
+        semaphore = chat_routes._get_turn_semaphore(1)
+        while not semaphore._waiters:
+            await asyncio.sleep(0.001)
+
+        waiting_request.disconnected = True
+        await asyncio.sleep(0.05)
+        assert first_task.done() is False
+
+        release.set()
+        await asyncio.wait_for(asyncio.gather(first_task, waiting_task), 2)
+
+        assert len(cancel_events) == 1
+        assert cancel_events[0].is_set()
+        assert not semaphore.locked()
+
+    asyncio.run(scenario())
 
 
 def test_app_shutdown_closes_persistence_pool(client: TestClient, mocker) -> None:
