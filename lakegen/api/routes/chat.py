@@ -18,10 +18,10 @@ from lakegen.api.deps import (
     get_app_state,
     require_principal,
 )
-from lakegen.api.errors import error_body_for
+from lakegen.api.errors import error_body_for, error_body_for_code
 from lakegen.api.responses import SERVICE_ERROR_RESPONSES
 from lakegen.api.run.runner import AgentEvent, AgentEventType, AgentRunner
-from lakegen.api.schema import ErrorBody, TurnRequest
+from lakegen.api.schema import TurnRequest
 from lakegen.core.error.base import BaseError
 from lakegen.core.error.code import ErrorCode
 from lakegen.session import AgentTurnInfo
@@ -106,9 +106,9 @@ async def run_turn(
                 events.put(
                     AgentEvent(
                         type=AgentEventType.ERROR,
-                        data=ErrorBody(
-                            code=ErrorCode.INTERNAL,
-                            message="An unexpected error occurred.",
+                        data=error_body_for_code(
+                            ErrorCode.INTERNAL,
+                            "An unexpected error occurred.",
                         ).model_dump(mode="json"),
                     )
                 )

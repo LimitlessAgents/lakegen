@@ -125,11 +125,11 @@ class Router:
                 ) from error
 
     def _resolve(self, provider: str):
-        """Look up a provider by name or raise a user-fixable NOT_FOUND."""
+        """Look up a provider by name or raise a user-fixable PROVIDER_NOT_FOUND."""
         resolved_provider = self._registry.get(provider)
         if resolved_provider is None:
             raise BaseError(
-                ErrorCode.NOT_FOUND,
+                ErrorCode.PROVIDER_NOT_FOUND,
                 f"Inference provider {provider!r} doesn't exist.",
                 is_retryable=False,
                 is_user_fixable=True,

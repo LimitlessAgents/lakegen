@@ -57,7 +57,7 @@ class Environment:
         # is rejected before the session changes.
         if self.inference_registry.get(name) is None:
             raise BaseError(
-                ErrorCode.INVALID_ARGUMENT,
+                ErrorCode.PROVIDER_NOT_FOUND,
                 f"Inference provider {name!r} doesn't exist.",
             )
 

@@ -80,7 +80,7 @@ def test_rename_missing_raises_not_found() -> None:
     with pytest.raises(BaseError) as exc_info:
         SessionRepository(database).rename("missing", "Mine")
 
-    assert exc_info.value.code == ErrorCode.NOT_FOUND
+    assert exc_info.value.code == ErrorCode.SESSION_NOT_FOUND
 
 
 def test_create_inserts_session() -> None:
@@ -132,7 +132,7 @@ def test_get_missing_raises_not_found() -> None:
     with pytest.raises(BaseError) as exc_info:
         SessionRepository(database).get("missing")
 
-    assert exc_info.value.code == ErrorCode.NOT_FOUND
+    assert exc_info.value.code == ErrorCode.SESSION_NOT_FOUND
 
 
 def test_exists_queries_by_id() -> None:
@@ -218,7 +218,7 @@ def test_delete_missing_raises_not_found() -> None:
     with pytest.raises(BaseError) as exc_info:
         SessionRepository(database).delete("missing")
 
-    assert exc_info.value.code == ErrorCode.NOT_FOUND
+    assert exc_info.value.code == ErrorCode.SESSION_NOT_FOUND
     transaction = database.transaction.return_value
     assert transaction.__exit__.call_args.args[0] is BaseError
 

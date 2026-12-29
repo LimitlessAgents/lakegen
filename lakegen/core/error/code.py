@@ -17,6 +17,7 @@ class ErrorCode(str, Enum):
 
     # Resource state.
     NOT_FOUND = "NOT_FOUND"
+    SESSION_NOT_FOUND = "SESSION_NOT_FOUND"
     ALREADY_EXISTS = "ALREADY_EXISTS"
 
     # Auth when reaching an external catalog or its storage.
@@ -38,6 +39,7 @@ class ErrorCode(str, Enum):
     INFERENCE_FAILED = "INFERENCE_FAILED"
     RATE_LIMITED = "RATE_LIMITED"
     MODEL_NOT_FOUND = "MODEL_NOT_FOUND"
+    PROVIDER_NOT_FOUND = "PROVIDER_NOT_FOUND"
 
     # Catch-all for unexpected/unclassified failures.
     INTERNAL = "INTERNAL"

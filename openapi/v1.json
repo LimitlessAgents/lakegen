@@ -1752,6 +1752,7 @@
           "INVALID_TYPE",
           "METHOD_NOT_ALLOWED",
           "NOT_FOUND",
+          "SESSION_NOT_FOUND",
           "ALREADY_EXISTS",
           "UNAUTHENTICATED",
           "PERMISSION_DENIED",
@@ -1763,6 +1764,7 @@
           "INFERENCE_FAILED",
           "RATE_LIMITED",
           "MODEL_NOT_FOUND",
+          "PROVIDER_NOT_FOUND",
           "INTERNAL"
         ],
         "title": "ErrorCode",

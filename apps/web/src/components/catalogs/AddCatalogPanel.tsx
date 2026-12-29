@@ -256,14 +256,13 @@ export function AddCatalogPanel({ open, onClose }: AddCatalogPanelProps) {
       }
       const apiError = err instanceof ApiError ? err : null;
       const presentation = presentError(apiError?.body?.code);
-      // Server-side failures (5xx) carry a generic placeholder message, so
-      // fall back to guidance the user can act on instead of showing it.
+      // Prefer the server's code-specific message. When the server could not
+      // be parsed or the request never reached it, fall back to the
+      // presentation copy so the user still gets actionable guidance.
       const message = timedOut
         ? 'The connection attempt took longer than 30 seconds. The catalog may still be created; refresh before retrying the same name.'
-        : apiError
-          ? apiError.status >= 500
-            ? presentation.hint
-            : apiError.message
+        : apiError?.body?.message
+          ? apiError.message
           : `${presentation.title}. ${presentation.hint}`;
       setError(message);
       setErrorCode(apiError?.body?.code ?? null);

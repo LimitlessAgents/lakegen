@@ -197,7 +197,7 @@ def test_list_turns_hides_another_owners_session():
     with pytest.raises(BaseError) as exc_info:
         mgr.list_turns("session-1", owner_id=_OWNER)
 
-    assert exc_info.value.code == ErrorCode.NOT_FOUND
+    assert exc_info.value.code == ErrorCode.SESSION_NOT_FOUND
     env.agent_turn_repository.list.assert_not_called()
 
 
@@ -242,7 +242,7 @@ def test_create_rejects_unknown_provider(registered_catalog):
     with pytest.raises(BaseError) as exc_info:
         mgr.create(_config(provider="nope"), owner_id=_OWNER)
 
-    assert exc_info.value.code == ErrorCode.INVALID_ARGUMENT
+    assert exc_info.value.code == ErrorCode.PROVIDER_NOT_FOUND
     env.session_repository.create.assert_not_called()
 
 
@@ -258,7 +258,7 @@ def test_send_rejects_unknown_provider(registered_catalog):
     with pytest.raises(BaseError, match="doesn't exist") as exc_info:
         session.send("hello", provider="nope")
 
-    assert exc_info.value.code == ErrorCode.INVALID_ARGUMENT
+    assert exc_info.value.code == ErrorCode.PROVIDER_NOT_FOUND
     assert session.state.config.provider == "openai"
 
 
