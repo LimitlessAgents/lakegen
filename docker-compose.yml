@@ -20,6 +20,10 @@ services:
     env_file: .env
     environment:
       LAKEGEN_DATABASE_URL: postgresql://lakegen:lakegen@postgres:5432/lakegen
+      LAKEGEN_AUTH_USERNAME: ${LAKEGEN_AUTH_USERNAME:-admin}
+      LAKEGEN_AUTH_PASSWORD: ${LAKEGEN_AUTH_PASSWORD:-password}
+      LAKEGEN_AUTH_SECRET: ${LAKEGEN_AUTH_SECRET:-dev-insecure-secret-change-me}
+      LAKEGEN_AUTH_COOKIE_SECURE: ${LAKEGEN_AUTH_COOKIE_SECURE:-false}
     depends_on:
       postgres:
         condition: service_healthy

@@ -57,6 +57,8 @@ class PostgresPersistence:
         self._pool: ConnectionPool | None = None
         self._pool_url: str | None = None
         self._pool_lock = threading.Lock()
+        self._deployment_id: str | None = None
+        self._deployment_id_lock = threading.Lock()
 
     @property
     def url(self) -> str | None:
@@ -107,6 +109,7 @@ class PostgresPersistence:
                 self._pool.close()
                 self._pool = None
                 self._pool_url = None
+            self._deployment_id = None
 
     @contextmanager
     def transaction(self) -> Iterator[psycopg.Connection]:
@@ -140,6 +143,26 @@ class PostgresPersistence:
             for schema_file in sorted(_SCHEMA_PATH.glob("*.sql")):
                 for statement in _statements(schema_file.read_text()):
                     connection.execute(statement)
+
+    def deployment_id(self) -> str | None:
+        """Return this deployment's generated UUID, cached per process.
+
+        Returns ``None`` when no database is configured; the id lives in the
+        ``deployment_meta`` one-row table created by the schema files.
+        """
+        if not self.configured:
+            return None
+        if self._deployment_id is not None:
+            return self._deployment_id
+        with self._deployment_id_lock:
+            if self._deployment_id is None:
+                with self.transaction() as connection:
+                    row = connection.execute(
+                        "SELECT id::text FROM deployment_meta LIMIT 1"
+                    ).fetchone()
+                if row is not None:
+                    self._deployment_id = str(row[0])
+            return self._deployment_id
 
     def insert(
         self,

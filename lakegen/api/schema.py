@@ -40,6 +40,22 @@ class ErrorBody(APIModel):
     message: str
 
 
+class LoginRequest(APIModel):
+    """Credentials for the single configured account."""
+
+    username: Annotated[
+        str,
+        StringConstraints(strip_whitespace=True, min_length=1, max_length=200),
+    ]
+    password: str = Field(min_length=1, max_length=1024)
+
+
+class MeResponse(APIModel):
+    """The signed-in account."""
+
+    username: str
+
+
 class CatalogResponse(APIModel):
     """Non-secret catalog view. Write path is ``CatalogSpec``."""
 

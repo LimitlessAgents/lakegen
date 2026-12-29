@@ -59,8 +59,10 @@ def openapi_document() -> dict[str, Any]:
     from unittest.mock import MagicMock
 
     from lakegen.api.app import create_app
+    from lakegen.api.auth.local import LocalAuth
 
     return create_app(
+        authenticator=LocalAuth(),
         agent_runner=MagicMock(),
         catalogs_service=MagicMock(),
     ).openapi()

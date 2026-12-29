@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from fastapi import Depends, Request
 
 from lakegen.api.auth.authenticator import Authenticator, Principal
-from lakegen.api.auth.local import LocalAuth
+from lakegen.api.auth.cookie import CookieAuth
 from lakegen.api.run.local import LocalRunAdapter
 from lakegen.api.run.runner import AgentRunner
 from lakegen.core.catalog.service import CatalogService, catalog_service
@@ -15,6 +15,7 @@ from lakegen.core.catalog.service import CatalogService, catalog_service
 @dataclass
 class AppState:
     authenticator: Authenticator
+    auth: CookieAuth | None
     agent_runner: AgentRunner
     catalogs: CatalogService
     cors_origins: list[str]
@@ -45,10 +46,17 @@ def build_app_state(
     cors_origins: list[str] | None = None,
     max_in_flight_turns: int | None = None,
 ) -> AppState:
+    resolved_authenticator: Authenticator
+    cookie_auth: CookieAuth | None
+    if authenticator is None:
+        cookie_auth = CookieAuth.from_env()
+        resolved_authenticator = cookie_auth
+    else:
+        resolved_authenticator = authenticator
+        cookie_auth = authenticator if isinstance(authenticator, CookieAuth) else None
     return AppState(
-        # TODO(real-auth): LocalAuth trusts X-User with no verification. Replace
-        # with a verified Authenticator before any shared/multi-tenant deployment.
-        authenticator=authenticator if authenticator is not None else LocalAuth(),
+        authenticator=resolved_authenticator,
+        auth=cookie_auth,
         agent_runner=agent_runner if agent_runner is not None else LocalRunAdapter(),
         catalogs=catalogs if catalogs is not None else catalog_service,
         cors_origins=(
@@ -68,6 +76,12 @@ def get_app_state(request: Request) -> AppState:
 
 def get_authenticator(state: AppState = Depends(get_app_state)) -> Authenticator:
     return state.authenticator
+
+
+def get_auth_service(state: AppState = Depends(get_app_state)) -> CookieAuth:
+    if state.auth is None:
+        raise RuntimeError("Cookie auth is not configured.")
+    return state.auth
 
 
 def get_agent_runner(state: AppState = Depends(get_app_state)) -> AgentRunner:
