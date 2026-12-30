@@ -36,6 +36,10 @@ class SessionCache:
         with self._lock:
             self._items.pop(session_id, None)
 
+    def snapshot(self) -> list[Session]:
+        with self._lock:
+            return list(self._items.values())
+
     def pin(self, session_id: str, session: Session | None = None) -> None:
         with self._lock:
             self._pin_counts[session_id] = self._pin_counts.get(session_id, 0) + 1

@@ -97,6 +97,7 @@ def test_create_inserts_session() -> None:
             "owner_id": "user-1",
             "name": "Test",
             "catalog_name": None,
+            "parent_id": None,
             "system_prompt": None,
             "compression_prompt": None,
             "compression_model": None,
@@ -106,6 +107,21 @@ def test_create_inserts_session() -> None:
             "context_window": None,
         },
     )
+
+
+def test_create_persists_parent_id() -> None:
+    database = MagicMock(spec=PostgresPersistence)
+
+    SessionRepository(database).create(
+        {
+            "id": "session-1",
+            "owner_id": "user-1",
+            "name": "Test",
+            "parent_id": "parent-1",
+        }
+    )
+
+    assert database.insert.call_args.args[1]["parent_id"] == "parent-1"
 
 
 def test_get_returns_session() -> None:
@@ -121,6 +137,7 @@ def test_get_returns_session() -> None:
     assert SessionRepository(database).get("session-1") == row
     statement, parameters = database.fetch_one.call_args.args
     assert "owner_id" in statement
+    assert "parent_id" in statement
     assert "prompt_name" in statement
     assert parameters == ("session-1",)
 
@@ -173,34 +190,114 @@ def _transaction_connection(database: MagicMock) -> MagicMock:
     return connection, cursor
 
 
-def test_delete_removes_turns_then_session_in_one_transaction() -> None:
+def test_list_children_returns_direct_children() -> None:
+    database = MagicMock(spec=PostgresPersistence)
+    database.fetch_all.return_value = [{"id": "child-1"}, {"id": "child-2"}]
+
+    assert SessionRepository(database).list_children("parent-1") == [
+        "child-1",
+        "child-2",
+    ]
+    statement, parameters = database.fetch_all.call_args.args
+    assert "WHERE parent_id = %s" in statement
+    assert "ORDER BY created_at ASC, id ASC" in statement
+    assert parameters == ("parent-1",)
+
+
+def test_list_descendant_ids_walks_recursive_tree() -> None:
+    database = MagicMock(spec=PostgresPersistence)
+    database.fetch_all.return_value = [{"id": "child"}, {"id": "grandchild"}]
+
+    assert SessionRepository(database).list_descendant_ids("parent") == [
+        "child",
+        "grandchild",
+    ]
+    statement, parameters = database.fetch_all.call_args.args
+    assert "WITH RECURSIVE subtree" in statement
+    assert "JOIN subtree ON child.parent_id = subtree.id" in statement
+    assert parameters == ("parent",)
+
+
+def test_delete_delegates_to_recursive_subtree_delete() -> None:
+    database = MagicMock(spec=PostgresPersistence)
+    _connection, cursor = _transaction_connection(database)
+    cursor.fetchall.side_effect = [
+        [{"requested_id": "session-1", "has_requested_ancestor": False}],
+        [{"id": "session-1", "depth": 0}],
+        [{"id": "session-1"}],
+    ]
+
+    assert SessionRepository(database).delete("session-1") is None
+    assert database.transaction.called
+
+
+def test_delete_removes_subtree_turns_then_sessions_deepest_first() -> None:
     database = MagicMock(spec=PostgresPersistence)
     connection, cursor = _transaction_connection(database)
-    cursor.fetchall.return_value = [{"id": "session-1"}]
+    cursor.fetchall.side_effect = [
+        [{"requested_id": "parent", "has_requested_ancestor": False}],
+        [
+            {"id": "grandchild", "depth": 2},
+            {"id": "child", "depth": 1},
+            {"id": "parent", "depth": 0},
+        ],
+        [{"id": "grandchild"}],
+        [{"id": "child"}],
+        [{"id": "parent"}],
+    ]
 
-    SessionRepository(database).delete("session-1")
+    assert SessionRepository(database).delete_subtree("parent") == [
+        "grandchild",
+        "child",
+        "parent",
+    ]
 
     database.transaction.assert_called_once()
     database.execute.assert_called_once_with(
         "DELETE FROM agent_turns WHERE session_id = ANY(%s)",
-        (["session-1"],),
+        (["grandchild", "child", "parent"],),
         connection=connection,
     )
-    cursor.execute.assert_called_once_with(
-        "DELETE FROM sessions WHERE id = ANY(%s) RETURNING id",
-        (["session-1"],),
-    )
+    calls = cursor.execute.call_args_list
+    assert "WITH RECURSIVE requested" in calls[0].args[0]
+    assert calls[0].args[1] == (["parent"], ["parent"])
+    assert "WITH RECURSIVE subtree" in calls[1].args[0]
+    assert calls[1].args[1] == (["parent"],)
+    assert [call.args for call in calls[2:]] == [
+        (
+            "DELETE FROM sessions WHERE id = ANY(%s) RETURNING id",
+            (["grandchild"],),
+        ),
+        (
+            "DELETE FROM sessions WHERE id = ANY(%s) RETURNING id",
+            (["child"],),
+        ),
+        (
+            "DELETE FROM sessions WHERE id = ANY(%s) RETURNING id",
+            (["parent"],),
+        ),
+    ]
 
 
 def test_delete_accepts_multiple_ids_atomically() -> None:
     database = MagicMock(spec=PostgresPersistence)
     connection, cursor = _transaction_connection(database)
-    cursor.fetchall.return_value = [
-        {"id": "child"},
-        {"id": "parent"},
+    cursor.fetchall.side_effect = [
+        [
+            {"requested_id": "parent", "has_requested_ancestor": False},
+            {"requested_id": "child", "has_requested_ancestor": False},
+        ],
+        [
+            {"id": "parent", "depth": 0},
+            {"id": "child", "depth": 0},
+        ],
+        [{"id": "parent"}, {"id": "child"}],
     ]
 
-    SessionRepository(database).delete(["parent", "child"])
+    assert SessionRepository(database).delete_subtree(["parent", "child"]) == [
+        "parent",
+        "child",
+    ]
 
     database.transaction.assert_called_once()
     database.execute.assert_called_once_with(
@@ -208,6 +305,57 @@ def test_delete_accepts_multiple_ids_atomically() -> None:
         (["parent", "child"],),
         connection=connection,
     )
+    assert cursor.execute.call_args.args[1] == (["parent", "child"],)
+
+
+def test_delete_normalizes_ancestor_and_descendant_roots() -> None:
+    database = MagicMock(spec=PostgresPersistence)
+    connection, cursor = _transaction_connection(database)
+    cursor.fetchall.side_effect = [
+        [
+            {"requested_id": "root", "has_requested_ancestor": False},
+            {"requested_id": "leaf", "has_requested_ancestor": True},
+        ],
+        [
+            {"id": "leaf", "depth": 2},
+            {"id": "middle", "depth": 1},
+            {"id": "root", "depth": 0},
+        ],
+        [{"id": "leaf"}],
+        [{"id": "middle"}],
+        [{"id": "root"}],
+    ]
+
+    assert SessionRepository(database).delete_subtree(["root", "leaf"]) == [
+        "leaf",
+        "middle",
+        "root",
+    ]
+
+    database.execute.assert_called_once_with(
+        "DELETE FROM agent_turns WHERE session_id = ANY(%s)",
+        (["leaf", "middle", "root"],),
+        connection=connection,
+    )
+    calls = cursor.execute.call_args_list
+    assert "WITH RECURSIVE requested" in calls[0].args[0]
+    assert calls[0].args[1] == (["root", "leaf"], ["root", "leaf"])
+    assert "WITH RECURSIVE subtree" in calls[1].args[0]
+    assert calls[1].args[1] == (["root"],)
+    assert [call.args for call in calls[2:]] == [
+        (
+            "DELETE FROM sessions WHERE id = ANY(%s) RETURNING id",
+            (["leaf"],),
+        ),
+        (
+            "DELETE FROM sessions WHERE id = ANY(%s) RETURNING id",
+            (["middle"],),
+        ),
+        (
+            "DELETE FROM sessions WHERE id = ANY(%s) RETURNING id",
+            (["root"],),
+        ),
+    ]
 
 
 def test_delete_missing_raises_not_found() -> None:
@@ -216,9 +364,11 @@ def test_delete_missing_raises_not_found() -> None:
     cursor.fetchall.return_value = []
 
     with pytest.raises(BaseError) as exc_info:
-        SessionRepository(database).delete("missing")
+        SessionRepository(database).delete_subtree("missing")
 
     assert exc_info.value.code == ErrorCode.SESSION_NOT_FOUND
+    database.execute.assert_not_called()
+    assert len(cursor.execute.call_args_list) == 1
     transaction = database.transaction.return_value
     assert transaction.__exit__.call_args.args[0] is BaseError
 
@@ -226,10 +376,13 @@ def test_delete_missing_raises_not_found() -> None:
 def test_delete_rolls_back_all_rows_when_any_id_is_missing() -> None:
     database = MagicMock(spec=PostgresPersistence)
     _connection, cursor = _transaction_connection(database)
-    cursor.fetchall.return_value = [{"id": "existing"}]
+    cursor.fetchall.return_value = [
+        {"requested_id": "existing", "has_requested_ancestor": False}
+    ]
 
     with pytest.raises(BaseError):
-        SessionRepository(database).delete(["existing", "missing"])
+        SessionRepository(database).delete_subtree(["existing", "missing"])
 
+    database.execute.assert_not_called()
     transaction = database.transaction.return_value
     assert transaction.__exit__.call_args.args[0] is BaseError

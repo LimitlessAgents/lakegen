@@ -195,6 +195,7 @@ class SessionManager:
                     "id": session_id,
                     "owner_id": owner_id,
                     "catalog_name": catalog_name,
+                    "parent_id": parent_id,
                     "system_prompt": _non_default(
                         config.system_prompt, defaults.system_prompt
                     ),
@@ -260,6 +261,9 @@ class SessionManager:
                 cached = self._cache.get(session_id)
                 if cached is not None:
                     return cached
+                session.state.children = list(
+                    self.env.session_repository.list_children(session_id)
+                )
                 self._cache.set(session_id, session)
                 self._hydrate_locks.pop(session_id, None)
                 return session
@@ -318,46 +322,67 @@ class SessionManager:
         return [self._agent_turn_info(row) for row in rows]
 
     def delete(self, session_id: str) -> None:
-        """Remove a persisted session and drop any cached copy."""
-        with self._lock:
-            if session_id in self._deleting:
-                raise BaseError(
-                    ErrorCode.SESSION_NOT_FOUND,
-                    f"Session {session_id!r} not found.",
-                )
-            cached = self._cache.get(session_id)
-
-        closed: Session | None = None
-        if cached is not None:
-            with cached._lock:
-                self._mark_deleting(session_id)
-                cached.state.closed = True
-                closed = cached
-            self._cache.pop(session_id)
-        else:
-            self._mark_deleting(session_id)
-
+        """Remove a persisted session, all descendants, and their cached copies."""
+        marked = self._reserve_subtree(session_id)
+        closed: list[tuple[Session, bool]] = []
         try:
-            self.env.session_repository.delete(session_id)
+            for target_id in marked:
+                cached = self._cache.get(target_id)
+                if cached is None:
+                    continue
+                with cached._lock:
+                    was_closed = cached.state.closed
+                    cached.state.closed = True
+                    closed.append((cached, was_closed))
+                self._cache.pop(target_id)
+
+            returned_ids = self.env.session_repository.delete_subtree(session_id) or []
         except Exception:
-            if closed is not None:
-                closed._reopen()
-                self._cache.set(session_id, closed)
+            for session, was_closed in reversed(closed):
+                if not was_closed:
+                    session._reopen()
+                self._cache.set(session.id, session)
             with self._lock:
-                self._deleting.discard(session_id)
+                for target_id in marked:
+                    self._deleting.discard(target_id)
             raise
 
+        deleted = set(marked) | {str(identifier) for identifier in returned_ids}
         with self._lock:
-            self._deleting.discard(session_id)
+            for target_id in marked:
+                self._deleting.discard(target_id)
+            for session in self._cache.snapshot():
+                if not any(child_id in deleted for child_id in session.state.children):
+                    continue
+                session.state.children = [
+                    child_id
+                    for child_id in session.state.children
+                    if child_id not in deleted
+                ]
 
-    def _mark_deleting(self, session_id: str) -> None:
+    def _reserve_subtree(self, session_id: str) -> list[str]:
+        """Mark a session and all descendants deleting before rows are touched.
+
+        Holding the manager lock across discovery prevents a child from being
+        created after the snapshot but before its parent is marked. Once every
+        ID is in ``_deleting``, create/get/send/spawn reject these sessions.
+        """
         with self._lock:
             if session_id in self._deleting:
                 raise BaseError(
                     ErrorCode.SESSION_NOT_FOUND,
                     f"Session {session_id!r} not found.",
                 )
-            self._deleting.add(session_id)
+            descendants = self.env.session_repository.list_descendant_ids(session_id)
+            subtree_ids = list(dict.fromkeys([session_id, *descendants]))
+            for target_id in subtree_ids:
+                if target_id in self._deleting:
+                    raise BaseError(
+                        ErrorCode.SESSION_NOT_FOUND,
+                        f"Session {target_id!r} not found.",
+                    )
+            self._deleting.update(subtree_ids)
+            return subtree_ids
 
     def _hydrate(self, session_id: str) -> Session:
         row = self.env.session_repository.get(session_id)
@@ -390,6 +415,7 @@ class SessionManager:
             ),
             owner_id=str(row["owner_id"]),
             catalog_name=self._optional_catalog_name(row),
+            parent_id=self._optional_id(row, "parent_id"),
             created_at=self._created_at(row),
             messages=messages.without_anchors(),
         )
@@ -443,6 +469,11 @@ class SessionManager:
     def _optional_catalog_name(row: dict[str, object]) -> str | None:
         catalog_name = row.get("catalog_name")
         return catalog_name if isinstance(catalog_name, str) else None
+
+    @staticmethod
+    def _optional_id(row: dict[str, object], field: str) -> str | None:
+        value = row.get(field)
+        return str(value) if value is not None else None
 
     @staticmethod
     def _created_at(row: dict[str, object]) -> datetime:
