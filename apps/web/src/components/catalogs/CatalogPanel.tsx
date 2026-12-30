@@ -39,9 +39,9 @@ function omitEmpty(value: string): string | undefined {
   return trimmed.length > 0 ? trimmed : undefined;
 }
 
-/** Preserve credentials exactly, while treating whitespace-only input as blank. */
+/** Preserve credentials exactly; only an empty field clears the stored value. */
 function secretValue(value: string): string | undefined {
-  return value.trim().length > 0 ? value : undefined;
+  return value.length > 0 ? value : undefined;
 }
 
 function parsePort(raw: string, fallback: number): number | undefined {
