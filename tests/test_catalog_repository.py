@@ -65,6 +65,34 @@ def test_create_keeps_sql_password_out_of_public_config() -> None:
     assert row["credentials"].obj == {"password": "database-secret"}
 
 
+def test_update_replaces_config_and_credentials() -> None:
+    database = MagicMock(spec=PostgresPersistence)
+    database.fetch_one.return_value = {"name": "production"}
+
+    CatalogRepository(database).update({**_rest_spec(), "token": "rotated-token"})
+
+    statement, parameters = database.fetch_one.call_args.args
+    assert "UPDATE catalogs" in statement
+    assert "RETURNING name" in statement
+    lakehouse, catalog_type, config, credentials, name = parameters
+    assert (lakehouse, catalog_type, name) == ("iceberg", "rest", "production")
+    assert config.obj == {
+        "rest_catalog_url": "https://catalog.example.com",
+        "warehouse": "s3://warehouse",
+    }
+    assert credentials.obj == {"token": "rotated-token"}
+
+
+def test_update_missing_raises_not_found() -> None:
+    database = MagicMock(spec=PostgresPersistence)
+    database.fetch_one.return_value = None
+
+    with pytest.raises(BaseError) as exc_info:
+        CatalogRepository(database).update(_rest_spec())
+
+    assert exc_info.value.code == ErrorCode.NOT_FOUND
+
+
 def test_get_merges_config_and_credentials() -> None:
     database = MagicMock(spec=PostgresPersistence)
     database.fetch_one.return_value = {

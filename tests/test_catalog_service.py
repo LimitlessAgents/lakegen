@@ -106,6 +106,112 @@ def test_add_duplicate_raises(service, repository, catalog) -> None:
     catalog.connect.assert_not_called()
 
 
+def test_update_rotates_connection_and_closes_previous(
+    repository,
+) -> None:
+    old = MagicMock()
+    old.connect.return_value = old
+    new = MagicMock()
+    new.connect.return_value = new
+    connections = iter([old, new])
+    service = CatalogService(
+        repository=repository,
+        factory=lambda _spec: next(connections),
+    )
+    repository.exists.return_value = True
+    repository.get.return_value = {
+        **_metadata(),
+        "rest_catalog_url": "http://old.example",
+    }
+    service.get_connection("prod")
+    rotated = _rest_spec().model_copy(update={"token": "rotated-token"})
+
+    info = service.update(rotated)
+
+    new.connect.assert_called_once_with()
+    new.test_connection.assert_called_once_with()
+    repository.update.assert_called_once()
+    assert repository.update.call_args.args[0]["token"] == "rotated-token"
+    old.close.assert_called_once_with()
+    assert service.get_connection("prod") is new
+    assert info.name == "prod"
+    assert info.connected is True
+
+
+def test_update_keeps_old_connection_when_new_connection_fails(
+    repository,
+) -> None:
+    old = MagicMock()
+    old.connect.return_value = old
+    failing = MagicMock()
+    failing.connect.return_value = failing
+    failing.test_connection.side_effect = BaseError(
+        ErrorCode.CONNECTION_FAILED,
+        "unreachable",
+    )
+    connections = iter([old, failing])
+    service = CatalogService(
+        repository=repository,
+        factory=lambda _spec: next(connections),
+    )
+    repository.exists.return_value = True
+    repository.get.return_value = {
+        **_metadata(),
+        "rest_catalog_url": "http://old.example",
+    }
+    service.get_connection("prod")
+
+    with pytest.raises(BaseError):
+        service.update(_rest_spec())
+
+    failing.close.assert_called_once_with()
+    old.close.assert_not_called()
+    repository.update.assert_not_called()
+    assert service.get_connection("prod") is old
+
+
+def test_update_closes_new_connection_when_persistence_fails(
+    repository,
+) -> None:
+    old = MagicMock()
+    old.connect.return_value = old
+    replacement = MagicMock()
+    replacement.connect.return_value = replacement
+    connections = iter([old, replacement])
+    service = CatalogService(
+        repository=repository,
+        factory=lambda _spec: next(connections),
+    )
+    repository.exists.return_value = True
+    repository.get.return_value = {
+        **_metadata(),
+        "rest_catalog_url": "http://old.example",
+    }
+    service.get_connection("prod")
+    repository.update.side_effect = RuntimeError("database unavailable")
+
+    with pytest.raises(RuntimeError, match="database unavailable"):
+        service.update(_rest_spec())
+
+    replacement.close.assert_called_once_with()
+    old.close.assert_not_called()
+    assert service.get_connection("prod") is old
+
+
+def test_update_missing_catalog_does_not_open_connection(
+    repository,
+) -> None:
+    factory = MagicMock()
+    service = CatalogService(repository=repository, factory=factory)
+
+    with pytest.raises(BaseError) as exc_info:
+        service.update(_rest_spec())
+
+    assert exc_info.value.code == ErrorCode.NOT_FOUND
+    factory.assert_not_called()
+    repository.update.assert_not_called()
+
+
 def test_get_connection_rebuilds_from_repository(
     service,
     repository,

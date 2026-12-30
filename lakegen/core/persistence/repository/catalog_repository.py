@@ -26,23 +26,8 @@ _METADATA_COLUMNS = "name, lakehouse, catalog_type, config"
 class CatalogRepository(Repository):
     def create(self, spec: Mapping[str, object]) -> None:
         """Persist public config and credentials in one row."""
-        payload = dict(spec)
-        name = self._required_string(payload, "name")
-        config = {
-            key: value
-            for key, value in payload.items()
-            if key not in _IDENTITY_FIELDS and key not in _SENSITIVE_FIELDS
-        }
-        credentials = {
-            key: value for key, value in payload.items() if key in _SENSITIVE_FIELDS
-        }
-        row = {
-            "name": name,
-            "lakehouse": self._required_string(payload, "lakehouse"),
-            "catalog_type": self._required_string(payload, "catalog_type"),
-            "config": Jsonb(config),
-            "credentials": Jsonb(credentials),
-        }
+        row = self._row_from_spec(spec)
+        name = str(row["name"])
 
         try:
             self._database.insert("catalogs", row)
@@ -51,6 +36,30 @@ class CatalogRepository(Repository):
                 ErrorCode.ALREADY_EXISTS,
                 f"Catalog {name!r} is already registered.",
             ) from error
+
+    def update(self, spec: Mapping[str, object]) -> None:
+        """Replace a catalog's stored config and credentials."""
+        row = self._row_from_spec(spec)
+        updated = self._database.fetch_one(
+            """
+            UPDATE catalogs
+            SET lakehouse = %s,
+                catalog_type = %s,
+                config = %s,
+                credentials = %s
+            WHERE name = %s
+            RETURNING name
+            """,
+            (
+                row["lakehouse"],
+                row["catalog_type"],
+                row["config"],
+                row["credentials"],
+                row["name"],
+            ),
+        )
+        if updated is None:
+            self._raise_not_found(str(row["name"]))
 
     def get(self, name: str) -> dict[str, object]:
         """Merge stored config and credentials into a full spec."""
@@ -110,6 +119,24 @@ class CatalogRepository(Repository):
         )
         if row is None:
             self._raise_not_found(name)
+
+    def _row_from_spec(self, spec: Mapping[str, object]) -> dict[str, object]:
+        payload = dict(spec)
+        config = {
+            key: value
+            for key, value in payload.items()
+            if key not in _IDENTITY_FIELDS and key not in _SENSITIVE_FIELDS
+        }
+        credentials = {
+            key: value for key, value in payload.items() if key in _SENSITIVE_FIELDS
+        }
+        return {
+            "name": self._required_string(payload, "name"),
+            "lakehouse": self._required_string(payload, "lakehouse"),
+            "catalog_type": self._required_string(payload, "catalog_type"),
+            "config": Jsonb(config),
+            "credentials": Jsonb(credentials),
+        }
 
     @staticmethod
     def _public_metadata(row: Mapping[str, object]) -> dict[str, object]:

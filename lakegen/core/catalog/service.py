@@ -82,6 +82,23 @@ class CatalogService:
             self._connections[spec.name] = catalog
             return self._info_from_spec(spec, connected=True)
 
+    def update(self, spec: ResolvedCatalogSpec) -> CatalogInfo:
+        """Replace a catalog's config and credentials, refreshing its connection."""
+        with self._lock:
+            self.require(spec.name)
+            catalog = self._open_connection(spec)
+            try:
+                self._repository.update(spec.model_dump(exclude_none=True))
+            except Exception:
+                catalog.close()
+                raise
+
+            previous = self._connections.pop(spec.name, None)
+            self._connections[spec.name] = catalog
+            if previous is not None and previous is not catalog:
+                previous.close()
+            return self._info_from_spec(spec, connected=True)
+
     def test_connection(self, catalog: BaseCatalog) -> None:
         """Run the connection policy used before a catalog is persisted."""
         catalog.test_connection()
