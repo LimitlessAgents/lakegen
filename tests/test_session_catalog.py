@@ -150,7 +150,7 @@ def test_send_assigns_and_persists_turn_id(registered_catalogs, monkeypatch):
             "context_source": "estimated",
             "model": "test-model",
             "provider": "openai",
-            "context_window": 200_000,
+            "context_window": 128_000,
         },
         connection=None,
     )

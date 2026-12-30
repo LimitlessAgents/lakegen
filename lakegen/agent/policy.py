@@ -13,7 +13,7 @@ class ContextPolicy:
     all count against it.
     """
 
-    window: int = 200_000
+    window: int = 128_000
     reserve_ratio: float = 0.10
     history_ratio: float = 0.60
     turn_ratio: float = 0.20

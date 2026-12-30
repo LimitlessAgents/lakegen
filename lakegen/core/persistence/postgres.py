@@ -14,6 +14,8 @@ from lakegen.core.error.code import ErrorCode
 from lakegen.core.persistence.migrations import migrate
 
 _SCHEMA_PATH = Path(__file__).with_name("schema")
+# Arbitrary constant key for the transaction-scoped migration lock.
+_MIGRATION_LOCK_KEY = 728319402
 _DEFAULT_POOL_MIN_SIZE = 1
 _DEFAULT_POOL_MAX_SIZE = 10
 _DEFAULT_POOL_TIMEOUT = 30
@@ -139,6 +141,11 @@ class PostgresPersistence:
     def ensure_schema(self) -> None:
         """Apply migrations and schema files in order. Call at process startup."""
         with self.transaction() as connection:
+            # Serialize concurrent startup (for example several API replicas).
+            connection.execute(
+                "SELECT pg_advisory_xact_lock(%s)",
+                (_MIGRATION_LOCK_KEY,),
+            )
             migrate(connection)
             for schema_file in sorted(_SCHEMA_PATH.glob("*.sql")):
                 for statement in _statements(schema_file.read_text()):

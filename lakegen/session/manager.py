@@ -107,8 +107,6 @@ class SessionManager:
         self._deleting: set[str] = set()
         self._hydrate_locks: dict[str, threading.Lock] = {}
         self._lock = threading.Lock()
-        # The database is required. Missing config or a dead database fails here.
-        self.env.persistence.ensure_schema()
 
     def _default_agent_config(self) -> AgentConfig:
         return AgentConfig(

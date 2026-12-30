@@ -77,7 +77,7 @@ LAKEGEN_DATABASE_URL=postgresql://lakegen:lakegen@localhost:5432/lakegen
 | `OPENAI_API_KEY` | Yes | API key used for inference. |
 | `LAKEGEN_DATABASE_URL` | Yes | PostgreSQL connection string. The value above matches Step 5. |
 | `OPENAI_BASE_URL` | No | Custom OpenAI-compatible endpoint, such as OpenRouter or a proxy. |
-| `OPENAI_MODEL` | No | Model to use. Defaults to `o3`. |
+| `OPENAI_MODEL` | No | Model to use. Defaults to `gpt-4o-mini`. |
 
 `.env` is ignored by git, so your key is never committed.
 
@@ -98,17 +98,17 @@ psql -U postgres -c "CREATE USER lakegen WITH PASSWORD 'lakegen'"
 psql -U postgres -c "CREATE DATABASE lakegen OWNER lakegen"
 ```
 
-LakeGen creates its tables when the API starts, so the database can be empty.
+The database can be empty. Run `uv run python -m lakegen.migrate` to create the tables before the API starts.
 
 ### Step 6: Run the API locally
 
 From the repository root:
 
 ```bash
-uv run uvicorn lakegen.api.app:app --reload
+uv run uvicorn lakegen.api.app:app --port 7310 --reload
 ```
 
-The API runs at [http://localhost:8000](http://localhost:8000).
+The API runs at [http://localhost:7310](http://localhost:7310).
 
 ### Step 7: Run the web application locally
 
@@ -124,10 +124,10 @@ Open [http://localhost:5173](http://localhost:5173). It forwards `/v1` and `/hea
 
 ### Step 8: Verify the health endpoint
 
-The health endpoint is [http://localhost:8000/health](http://localhost:8000/health):
+The health endpoint is [http://localhost:7310/health](http://localhost:7310/health):
 
 ```bash
-curl http://localhost:8000/health
+curl http://localhost:7310/health
 ```
 
 You should see `{"status":"ok"}`.

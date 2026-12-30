@@ -25,6 +25,13 @@ _app: FastAPI | None = None
 
 @asynccontextmanager
 async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
+    from lakegen.core.catalog.demo import seed_demo_catalog
+
+    try:
+        if seed_demo_catalog():
+            logger.info("Demo catalog seeded.")
+    except Exception:
+        logger.exception("Could not seed the demo catalog.")
     logger.info("LakeGen API ready.")
     yield
     try:
@@ -50,6 +57,10 @@ def create_app(
     """
     load_dotenv()
     configure_logging()
+    if agent_runner is None and not persistence.configured:
+        raise RuntimeError(
+            "PostgreSQL persistence is not configured; set LAKEGEN_DATABASE_URL."
+        )
     state = build_app_state(
         authenticator=authenticator,
         agent_runner=agent_runner,

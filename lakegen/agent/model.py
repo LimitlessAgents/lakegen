@@ -78,7 +78,7 @@ class AgentConfig:
     compression_prompt: str = COMPRESSION_PROMPT
     # ``None`` compresses with the turn's model.
     compression_model: str | None = None
-    context_window: int = 200_000
+    context_window: int = 128_000
     # Endpoint for OpenAI-compatible providers; ``None`` keeps the SDK default.
     base_url: str | None = None
     # Phoenix prompt registry name for the system prompt; ``None`` skips sync.

@@ -87,7 +87,7 @@ Set the following values in .env
 
 ```dotenv
 OPENAI_API_KEY=your-api-key
-OPENAI_MODEL=o3
+OPENAI_MODEL=gpt-4o-mini
 OPENAI_BASE_URL=https://your-openai-compatible-endpoint/v1
 ```
 
@@ -95,7 +95,7 @@ OPENAI_BASE_URL=https://your-openai-compatible-endpoint/v1
 |---|---|---|
 | `OPENAI_API_KEY` | Yes | API key used for inference. |
 | `OPENAI_BASE_URL` | No | Custom OpenAI-compatible endpoint (OpenRouter, a proxy, or a self-hosted model server). |
-| `OPENAI_MODEL` | No | Default model. Defaults to `o3`. |
+| `OPENAI_MODEL` | No | Default model. Defaults to `gpt-4o-mini`. |
 
 Login uses one shared account. Docker Compose supplies local defaults
 (`admin` / `password`). Change these before you expose LakeGen to others.
@@ -119,7 +119,7 @@ docker compose up -d
 ```
 
 Docker starts PostgreSQL, the API, and the web app. Once the services are
-healthy, access LakeGen at **[http://localhost:8080](http://localhost:8080)**
+healthy, access LakeGen at **[http://localhost:8000](http://localhost:8000)**
 and sign in with your username and password.
 
 Stop it with `docker compose down`. Your data stays in the
@@ -188,11 +188,12 @@ PostgreSQL, and an inference API key.
 
 1. Copy `.env.example` to `.env` and set `OPENAI_API_KEY` and `LAKEGEN_DATABASE_URL`.
    `.env.example` includes local login values (`admin` / `password`).
-2. Start the API from the repository root:
+2. Apply migrations and start the API from the repository root:
 
    ```bash
    uv sync
-   uv run uvicorn lakegen.api.app:app --reload
+   uv run python -m lakegen.migrate
+   uv run uvicorn lakegen.api.app:app --port 7310 --reload
    ```
 
 3. Start the web app in a second terminal:
@@ -204,8 +205,8 @@ PostgreSQL, and an inference API key.
    ```
 
 Open [http://localhost:5173](http://localhost:5173). The API runs at
-[http://localhost:8000](http://localhost:8000), with health status at
-[`/health`](http://localhost:8000/health). Vite proxies `/v1` and `/health`
+[http://localhost:7310](http://localhost:7310), with health status at
+[`/health`](http://localhost:7310/health). Vite proxies `/v1` and `/health`
 to the API during development.
 
 </details>
