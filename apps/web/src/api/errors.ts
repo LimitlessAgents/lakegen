@@ -15,6 +15,7 @@ export const errorPresentations: Record<ErrorCode, ErrorPresentation> = {
     hint: 'Retry to continue in a new session.',
   },
   ALREADY_EXISTS: { title: 'Catalog name already exists', hint: 'Choose a unique catalog name.' },
+  CONFLICT: { title: 'Catalog changed', hint: 'Reload the latest settings and try again.' },
   UNAUTHENTICATED: { title: 'Authentication required', hint: 'Sign in again and retry.' },
   PERMISSION_DENIED: { title: 'Permission denied', hint: 'Verify your credentials have the required access.' },
   CONNECTION_FAILED: {

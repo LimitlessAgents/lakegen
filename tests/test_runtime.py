@@ -1,6 +1,9 @@
 """Tests for lakegen.tool.runtime.ToolRuntime."""
 
 import logging
+import threading
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import nullcontext
 from unittest.mock import MagicMock
 
 from pydantic import BaseModel
@@ -103,7 +106,8 @@ def test_dispatch_injects_catalog_name():
 
 def test_dispatch_injects_catalog_connection():
     catalogs = MagicMock()
-    connection = catalogs.get_connection.return_value
+    connection = MagicMock()
+    catalogs.connection.return_value = nullcontext(connection)
     seen = {}
 
     def handler(arguments: _SimpleArguments, catalog):
@@ -126,8 +130,86 @@ def test_dispatch_injects_catalog_connection():
     )
 
     assert output[0].ok is True
-    catalogs.get_connection.assert_called_once_with("prod")
+    catalogs.connection.assert_called_once_with("prod")
     assert seen["catalog"] is connection
+
+
+def test_rotate_during_tool_call_keeps_old_connection_until_release():
+    from lakegen.core.catalog.iceberg import IcebergCatalog
+    from lakegen.core.catalog.model import RestCatalogSpec
+    from lakegen.core.catalog.service import CatalogService
+
+    class _TestCatalog(IcebergCatalog):
+        def __init__(self, spec):
+            super().__init__(spec)
+            self.closed = False
+
+        def connect(self):
+            self.catalog = MagicMock()
+            self.catalog.list_namespaces.return_value = []
+            return self
+
+        def test_connection(self):
+            self.catalog.list_namespaces()
+
+        def close(self):
+            self.closed = True
+            super().close()
+
+    repository = MagicMock()
+    repository.exists.return_value = True
+    spec = RestCatalogSpec(
+        lakehouse="iceberg",
+        catalog_type="rest",
+        name="prod",
+        warehouse="s3://prod",
+        rest_catalog_url="http://catalog.example",
+    )
+    repository.get.return_value = spec.model_dump(exclude_none=True)
+    old = _TestCatalog(spec)
+    new = _TestCatalog(spec)
+    connections = iter([old, new])
+    catalogs = CatalogService(
+        repository=repository,
+        factory=lambda _spec: next(connections),
+    )
+    started = threading.Event()
+    release = threading.Event()
+
+    def handler(arguments: _SimpleArguments, catalog):
+        catalog.list_namespaces()
+        started.set()
+        assert release.wait(timeout=2)
+        catalog.list_namespaces()
+        return {"ok": True}
+
+    registry = ToolRegistry()
+    registry.register(
+        "catalog_tool",
+        description="test",
+        arguments_model=_SimpleArguments,
+        handler=handler,
+        requires_catalog=True,
+    )
+    runtime = ToolRuntime(registry=registry, catalogs=catalogs)
+    executor = ThreadPoolExecutor(max_workers=1)
+    future = executor.submit(
+        runtime.dispatch,
+        [ToolCall(id="c1", name="catalog_tool", arguments={"value": "x"})],
+        catalog_name="prod",
+    )
+    try:
+        assert started.wait(timeout=2)
+        catalogs.update(spec, expected_version=1)
+        assert old.closed is False
+    finally:
+        release.set()
+        executor.shutdown(wait=True)
+
+    outputs = future.result(timeout=2)
+    assert outputs[0].ok is True
+    assert old.closed is True
+    assert new.closed is False
 
 
 # ---------------------------------------------------------------------------

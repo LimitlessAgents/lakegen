@@ -69,6 +69,40 @@ class CatalogResponse(APIModel):
     warehouse: str | None = None
 
 
+class CatalogSettingsResponse(APIModel):
+    """Full editable catalog configuration including saved secrets."""
+
+    name: str
+    connected: bool
+    version: int
+    lakehouse: str
+    catalog_type: str
+    warehouse: str
+    access_key: str | None = None
+    secret_key: str | None = None
+    region: str | None = None
+    endpoint: str | None = None
+    glue_catalog_id: str | None = None
+    glue_access_key: str | None = None
+    glue_secret_key: str | None = None
+    glue_endpoint: str | None = None
+    glue_region: str | None = None
+    rest_catalog_url: str | None = None
+    token: str | None = None
+    credential: str | None = None
+    oauth2_uri: str | None = None
+    scope: str | None = None
+    rest_signing_name: str | None = None
+    rest_signing_region: str | None = None
+    rest_signing_v_4: bool = False
+    database_type: str | None = None
+    host: str | None = None
+    port: int | None = None
+    username: str | None = None
+    password: str | None = None
+    database: str | None = None
+
+
 class CreateSessionRequest(APIModel):
     """Choices fixed for the whole session. Omitted fields keep the defaults."""
 

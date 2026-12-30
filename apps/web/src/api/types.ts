@@ -8,6 +8,7 @@ import type {
 export type {
   AgentTurnInfo,
   CatalogResponse,
+  CatalogSettingsResponse,
   CreateSessionResponse,
   ErrorCode,
   ErrorBody,

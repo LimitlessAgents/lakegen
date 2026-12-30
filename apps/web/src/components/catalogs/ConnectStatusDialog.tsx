@@ -5,7 +5,7 @@ import { presentError } from '../../api/errors';
 import { StatusDot } from '../ui/StatusDot';
 import { Button } from '../ui/Button';
 
-export type ConnectStatus = 'connecting' | 'success' | 'error';
+export type ConnectStatus = 'connecting' | 'success' | 'error' | 'conflict';
 
 interface ConnectStatusDialogProps {
   status: ConnectStatus | null;
@@ -14,6 +14,7 @@ interface ConnectStatusDialogProps {
   errorCode?: ErrorCode | null;
   onCancel: () => void;
   onBack: () => void;
+  onReload: () => void;
   onClose: () => void;
 }
 
@@ -24,6 +25,7 @@ export function ConnectStatusDialog({
   errorCode,
   onCancel,
   onBack,
+  onReload,
   onClose,
 }: ConnectStatusDialogProps) {
   const error = presentError(errorCode);
@@ -39,7 +41,11 @@ export function ConnectStatusDialog({
           className="fixed inset-0 z-popover flex items-center justify-center bg-ink/10"
         >
           <motion.div
-            role={status === 'error' ? 'alertdialog' : 'dialog'}
+            role={
+              status === 'error' || status === 'conflict'
+                ? 'alertdialog'
+                : 'dialog'
+            }
             aria-modal="true"
             aria-live="polite"
             onKeyDown={(event) => {
@@ -91,6 +97,26 @@ export function ConnectStatusDialog({
                   </Button>
                   <Button variant="ghost" size="sm" onClick={onClose}>
                     Close
+                  </Button>
+                </div>
+              </>
+            )}
+            {status === 'conflict' && (
+              <>
+                <div className="flex items-center justify-center gap-2">
+                  <AlertTriangleIcon className="h-4 w-4 text-err" strokeWidth={2} />
+                  <p className="text-[13px] font-medium text-err">{error.title}</p>
+                </div>
+                <p className="mt-1.5 text-sm leading-snug text-ink-muted">
+                  {message ??
+                    'This catalog changed since you opened it. Reload the latest settings before saving.'}
+                </p>
+                <div className="mt-5 flex justify-center gap-2">
+                  <Button variant="secondary" size="sm" onClick={onReload} autoFocus>
+                    Reload latest
+                  </Button>
+                  <Button variant="ghost" size="sm" onClick={onClose}>
+                    Cancel
                   </Button>
                 </div>
               </>

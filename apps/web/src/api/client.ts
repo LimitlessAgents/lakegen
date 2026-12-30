@@ -2,6 +2,7 @@ import type {
   AgentTurnInfo,
   CatalogCreateRequest,
   CatalogResponse,
+  CatalogSettingsResponse,
   CreateSessionResponse,
   ErrorBody,
   MeResponse,
@@ -144,6 +145,31 @@ export function addCatalog(
     },
     { timeoutMs: null },
   );
+}
+
+export function updateCatalog(
+  name: string,
+  body: CatalogCreateRequest,
+  version: number,
+  signal?: AbortSignal,
+): Promise<CatalogResponse> {
+  return request(
+    `/v1/catalogs/${encodeURIComponent(name)}`,
+    {
+      method: 'PUT',
+      headers: { 'If-Match': String(version) },
+      body: JSON.stringify(body),
+      signal,
+    },
+    { timeoutMs: null },
+  );
+}
+
+export function getCatalogSettings(
+  name: string,
+  signal?: AbortSignal,
+): Promise<CatalogSettingsResponse> {
+  return request(`/v1/catalogs/${encodeURIComponent(name)}/settings`, { signal });
 }
 
 export function deleteCatalog(name: string): Promise<void> {
