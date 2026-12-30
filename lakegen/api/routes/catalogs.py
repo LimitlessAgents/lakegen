@@ -1,6 +1,8 @@
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, Response, status
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, Header, Response, status
 
 from lakegen.api.auth.authenticator import Principal
 from lakegen.api.deps import get_catalogs, require_principal
@@ -55,6 +57,7 @@ def get_catalog_settings(
     return CatalogSettingsResponse(
         **settings.values,
         connected=settings.connected,
+        version=settings.version,
     )
 
 
@@ -71,16 +74,27 @@ def add_catalog(
 def update_catalog(
     name: str,
     body: CatalogSpec,
+    if_match: Annotated[str, Header(alias="If-Match")],
     _principal: Principal = Depends(require_principal),
     catalogs: CatalogService = Depends(get_catalogs),
 ) -> CatalogResponse:
-    """Replace a catalog's configuration and credentials."""
+    """Replace a catalog's configuration and credentials.
+
+    Requires ``If-Match`` with the version returned by the settings endpoint.
+    """
     if body.name != name:
         raise BaseError(
             ErrorCode.INVALID_ARGUMENT,
             "Catalog name in the path and request body must match.",
         )
-    return _to_response(catalogs.update(body))
+    try:
+        expected_version = int(if_match.strip().strip('"'))
+    except ValueError:
+        raise BaseError(
+            ErrorCode.INVALID_ARGUMENT,
+            "If-Match must be a catalog version.",
+        ) from None
+    return _to_response(catalogs.update(body, expected_version=expected_version))
 
 
 @router.delete("/{name}", status_code=status.HTTP_204_NO_CONTENT)

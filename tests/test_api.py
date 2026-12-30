@@ -55,7 +55,7 @@ def catalogs() -> MagicMock:
         catalog_type=spec.catalog_type,
         warehouse=spec.warehouse,
     )
-    svc.update.side_effect = lambda spec: CatalogInfo(
+    svc.update.side_effect = lambda spec, *, expected_version: CatalogInfo(
         name=spec.name,
         connected=True,
         lakehouse=spec.lakehouse,
@@ -72,6 +72,7 @@ def catalogs() -> MagicMock:
             "rest_catalog_url": "https://catalog.example",
             "token": "secret-token",
         },
+        version=3,
     )
     return svc
 
@@ -190,6 +191,7 @@ def test_get_catalog_settings_includes_saved_secrets(
     body = res.json()
     assert body["rest_catalog_url"] == "https://catalog.example"
     assert body["token"] == "secret-token"
+    assert body["version"] == 3
     assert "configured_secrets" not in body
     catalogs.get_settings.assert_called_once_with("prod")
 
@@ -203,13 +205,106 @@ def test_update_catalog(client: TestClient, catalogs: MagicMock) -> None:
         "rest_catalog_url": "http://catalog.example",
         "token": "rotated-token",
     }
-    res = client.put("/v1/catalogs/prod", json=body)
+    res = client.put(
+        "/v1/catalogs/prod",
+        json=body,
+        headers={"If-Match": "3"},
+    )
     assert res.status_code == 200
     assert res.json()["warehouse"] == "s3://new"
     catalogs.update.assert_called_once()
     spec = catalogs.update.call_args.args[0]
     assert spec.name == "prod"
     assert spec.token == "rotated-token"
+    assert catalogs.update.call_args.kwargs == {"expected_version": 3}
+
+
+def test_update_catalog_accepts_quoted_if_match(
+    client: TestClient,
+    catalogs: MagicMock,
+) -> None:
+    body = {
+        "lakehouse": "iceberg",
+        "catalog_type": "rest",
+        "name": "prod",
+        "warehouse": "s3://new",
+        "rest_catalog_url": "http://catalog.example",
+    }
+    res = client.put(
+        "/v1/catalogs/prod",
+        json=body,
+        headers={"If-Match": '"3"'},
+    )
+    assert res.status_code == 200
+    assert catalogs.update.call_args.kwargs == {"expected_version": 3}
+
+
+def test_update_catalog_stale_version_returns_conflict(
+    client: TestClient,
+    catalogs: MagicMock,
+) -> None:
+    catalogs.update.side_effect = BaseError(
+        ErrorCode.CONFLICT,
+        "Catalog changed since it was loaded. Reload it and try again.",
+    )
+    body = {
+        "lakehouse": "iceberg",
+        "catalog_type": "rest",
+        "name": "prod",
+        "warehouse": "s3://new",
+        "rest_catalog_url": "http://catalog.example",
+    }
+    res = client.put(
+        "/v1/catalogs/prod",
+        json=body,
+        headers={"If-Match": "1"},
+    )
+    assert res.status_code == 409
+    assert res.json() == {
+        "code": "CONFLICT",
+        "message": "Catalog changed since it was loaded. Reload it and try again.",
+    }
+
+
+def test_update_catalog_requires_if_match(
+    client: TestClient,
+    catalogs: MagicMock,
+) -> None:
+    body = {
+        "lakehouse": "iceberg",
+        "catalog_type": "rest",
+        "name": "prod",
+        "warehouse": "s3://new",
+        "rest_catalog_url": "http://catalog.example",
+    }
+    res = client.put("/v1/catalogs/prod", json=body)
+    assert res.status_code == 400
+    assert res.json()["code"] == "INVALID_ARGUMENT"
+    catalogs.update.assert_not_called()
+
+
+def test_update_catalog_rejects_invalid_if_match(
+    client: TestClient,
+    catalogs: MagicMock,
+) -> None:
+    body = {
+        "lakehouse": "iceberg",
+        "catalog_type": "rest",
+        "name": "prod",
+        "warehouse": "s3://new",
+        "rest_catalog_url": "http://catalog.example",
+    }
+    res = client.put(
+        "/v1/catalogs/prod",
+        json=body,
+        headers={"If-Match": "abc"},
+    )
+    assert res.status_code == 400
+    assert res.json() == {
+        "code": "INVALID_ARGUMENT",
+        "message": "If-Match must be a catalog version.",
+    }
+    catalogs.update.assert_not_called()
 
 
 def test_update_catalog_rejects_name_mismatch(
@@ -223,7 +318,11 @@ def test_update_catalog_rejects_name_mismatch(
         "warehouse": "s3://new",
         "rest_catalog_url": "http://catalog.example",
     }
-    res = client.put("/v1/catalogs/prod", json=body)
+    res = client.put(
+        "/v1/catalogs/prod",
+        json=body,
+        headers={"If-Match": "3"},
+    )
     assert res.status_code == 400
     assert res.json()["code"] == "INVALID_ARGUMENT"
     catalogs.update.assert_not_called()

@@ -865,7 +865,7 @@
           "catalogs"
         ],
         "summary": "Update Catalog",
-        "description": "Replace a catalog's configuration and credentials.",
+        "description": "Replace a catalog's configuration and credentials.\n\nRequires ``If-Match`` with the version returned by the settings endpoint.",
         "operationId": "update_catalog_v1_catalogs__name__put",
         "parameters": [
           {
@@ -875,6 +875,15 @@
             "schema": {
               "type": "string",
               "title": "Name"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "If-Match"
             }
           }
         ],
@@ -2330,6 +2339,10 @@
             "type": "boolean",
             "title": "Connected"
           },
+          "version": {
+            "type": "integer",
+            "title": "Version"
+          },
           "lakehouse": {
             "type": "string",
             "title": "Lakehouse"
@@ -2595,6 +2608,7 @@
         "required": [
           "name",
           "connected",
+          "version",
           "lakehouse",
           "catalog_type",
           "warehouse"
@@ -2744,6 +2758,7 @@
           "NOT_FOUND",
           "SESSION_NOT_FOUND",
           "ALREADY_EXISTS",
+          "CONFLICT",
           "UNAUTHENTICATED",
           "PERMISSION_DENIED",
           "CONNECTION_FAILED",

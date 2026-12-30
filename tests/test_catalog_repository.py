@@ -67,15 +67,26 @@ def test_create_keeps_sql_password_out_of_public_config() -> None:
 
 def test_update_replaces_config_and_credentials() -> None:
     database = MagicMock(spec=PostgresPersistence)
-    database.fetch_one.return_value = {"name": "production"}
+    database.fetch_one.return_value = {"version": 2}
 
-    CatalogRepository(database).update({**_rest_spec(), "token": "rotated-token"})
+    version = CatalogRepository(database).update(
+        {**_rest_spec(), "token": "rotated-token"},
+        expected_version=1,
+    )
 
+    assert version == 2
     statement, parameters = database.fetch_one.call_args.args
     assert "UPDATE catalogs" in statement
-    assert "RETURNING name" in statement
-    lakehouse, catalog_type, config, credentials, name = parameters
-    assert (lakehouse, catalog_type, name) == ("iceberg", "rest", "production")
+    assert "version = version + 1" in statement
+    assert "WHERE name = %s AND version = %s" in statement
+    assert "RETURNING version" in statement
+    lakehouse, catalog_type, config, credentials, name, expected = parameters
+    assert (lakehouse, catalog_type, name, expected) == (
+        "iceberg",
+        "rest",
+        "production",
+        1,
+    )
     assert config.obj == {
         "rest_catalog_url": "https://catalog.example.com",
         "warehouse": "s3://warehouse",
@@ -88,9 +99,19 @@ def test_update_missing_raises_not_found() -> None:
     database.fetch_one.return_value = None
 
     with pytest.raises(BaseError) as exc_info:
-        CatalogRepository(database).update(_rest_spec())
+        CatalogRepository(database).update(_rest_spec(), expected_version=1)
 
     assert exc_info.value.code == ErrorCode.NOT_FOUND
+
+
+def test_update_stale_version_raises_conflict() -> None:
+    database = MagicMock(spec=PostgresPersistence)
+    database.fetch_one.side_effect = [None, {"found": 1}]
+
+    with pytest.raises(BaseError) as exc_info:
+        CatalogRepository(database).update(_rest_spec(), expected_version=1)
+
+    assert exc_info.value.code == ErrorCode.CONFLICT
 
 
 def test_get_merges_config_and_credentials() -> None:
@@ -104,9 +125,15 @@ def test_get_merges_config_and_credentials() -> None:
             "rest_catalog_url": "https://catalog.example.com",
         },
         "credentials": {"token": "secret-token"},
+        "version": 4,
     }
 
-    assert CatalogRepository(database).get("production") == _rest_spec()
+    repository = CatalogRepository(database)
+
+    assert repository.get("production") == _rest_spec()
+    spec, version = repository.get_with_version("production")
+    assert spec == _rest_spec()
+    assert version == 4
 
 
 def test_get_missing_raises_not_found() -> None:

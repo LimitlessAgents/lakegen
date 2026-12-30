@@ -52,6 +52,7 @@ class CatalogSettings:
 
     connected: bool
     values: dict[str, object]
+    version: int
 
 
 class CatalogService:
@@ -90,13 +91,21 @@ class CatalogService:
             self._connections[spec.name] = catalog
             return self._info_from_spec(spec, connected=True)
 
-    def update(self, spec: ResolvedCatalogSpec) -> CatalogInfo:
+    def update(
+        self,
+        spec: ResolvedCatalogSpec,
+        *,
+        expected_version: int,
+    ) -> CatalogInfo:
         """Replace a catalog's config and credentials, refreshing its connection."""
         with self._lock:
             self.require(spec.name)
             catalog = self._open_connection(spec)
             try:
-                self._repository.update(spec.model_dump(exclude_none=True))
+                self._repository.update(
+                    spec.model_dump(exclude_none=True),
+                    expected_version=expected_version,
+                )
             except Exception:
                 catalog.close()
                 raise
@@ -168,10 +177,12 @@ class CatalogService:
     def get_settings(self, name: str) -> CatalogSettings:
         """Return the full editable settings for a catalog."""
         with self._lock:
-            spec = resolve_catalog_spec(self._repository.get(name))
+            stored, version = self._repository.get_with_version(name)
+            spec = resolve_catalog_spec(stored)
             return CatalogSettings(
                 connected=name in self._connections,
                 values=spec.model_dump(exclude_none=True),
+                version=version,
             )
 
     def exists(self, name: str) -> bool:

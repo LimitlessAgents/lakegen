@@ -9,7 +9,7 @@ from lakegen.core.error.code import ErrorCode
 from lakegen.core.persistence.repository.base import Repository
 
 _IDENTITY_FIELDS = frozenset({"name", "lakehouse", "catalog_type"})
-_STORED_COLUMNS = "name, lakehouse, catalog_type, config, credentials"
+_STORED_COLUMNS = "name, lakehouse, catalog_type, config, credentials, version"
 _METADATA_COLUMNS = "name, lakehouse, catalog_type, config"
 
 
@@ -27,18 +27,25 @@ class CatalogRepository(Repository):
                 f"Catalog {name!r} is already registered.",
             ) from error
 
-    def update(self, spec: Mapping[str, object]) -> None:
-        """Replace a catalog's stored config and credentials."""
+    def update(
+        self,
+        spec: Mapping[str, object],
+        *,
+        expected_version: int,
+    ) -> int:
+        """Replace a catalog if its stored version matches, returning the new one."""
         row = self._row_from_spec(spec)
+        name = str(row["name"])
         updated = self._database.fetch_one(
             """
             UPDATE catalogs
             SET lakehouse = %s,
                 catalog_type = %s,
                 config = %s,
-                credentials = %s
-            WHERE name = %s
-            RETURNING name
+                credentials = %s,
+                version = version + 1
+            WHERE name = %s AND version = %s
+            RETURNING version
             """,
             (
                 row["lakehouse"],
@@ -46,13 +53,28 @@ class CatalogRepository(Repository):
                 row["config"],
                 row["credentials"],
                 row["name"],
+                expected_version,
             ),
         )
         if updated is None:
-            self._raise_not_found(str(row["name"]))
+            if not self.exists(name):
+                self._raise_not_found(name)
+            raise BaseError(
+                ErrorCode.CONFLICT,
+                "Catalog changed since it was loaded. Reload it and try again.",
+            )
+        return int(updated["version"])
 
     def get(self, name: str) -> dict[str, object]:
         """Merge stored config and credentials into a full spec."""
+        spec, _version = self.get_with_version(name)
+        return spec
+
+    def get_with_version(
+        self,
+        name: str,
+    ) -> tuple[dict[str, object], int]:
+        """Return a catalog's full spec together with its stored version."""
         row = self._database.fetch_one(
             f"SELECT {_STORED_COLUMNS} FROM catalogs WHERE name = %s",
             (name,),
@@ -66,13 +88,17 @@ class CatalogRepository(Repository):
             raise TypeError("Stored catalog config must be an object.")
         if not isinstance(credentials, Mapping):
             raise TypeError("Stored catalog credentials must be an object.")
-        return {
+        version = row["version"]
+        if not isinstance(version, int) or isinstance(version, bool):
+            raise TypeError("Stored catalog version must be an integer.")
+        spec = {
             **config,
             "name": row["name"],
             "lakehouse": row["lakehouse"],
             "catalog_type": row["catalog_type"],
             **credentials,
         }
+        return spec, version
 
     def get_metadata(self, name: str) -> dict[str, object]:
         """Return public metadata without loading credentials."""

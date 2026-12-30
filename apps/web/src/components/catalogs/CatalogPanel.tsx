@@ -63,6 +63,7 @@ export function CatalogPanel({ open, catalog, onClose }: CatalogPanelProps) {
   const [error, setError] = useState<string | null>(null);
   const [errorCode, setErrorCode] = useState<ErrorCode | null>(null);
   const [connectStatus, setConnectStatus] = useState<ConnectStatus | null>(null);
+  const [version, setVersion] = useState<number | null>(null);
   const [loadingSettings, setLoadingSettings] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
@@ -117,6 +118,7 @@ export function CatalogPanel({ open, catalog, onClose }: CatalogPanelProps) {
             sqlPort !== undefined))));
 
   function reset() {
+    setVersion(null);
     setName('');
     setWarehouse('');
     setError(null);
@@ -148,6 +150,7 @@ export function CatalogPanel({ open, catalog, onClose }: CatalogPanelProps) {
   }
 
   function applySettings(settings: CatalogSettingsResponse) {
+    setVersion(settings.version);
     setType(settings.catalog_type as CatalogType);
     setName(settings.name);
     setWarehouse(settings.warehouse);
@@ -351,7 +354,15 @@ export function CatalogPanel({ open, catalog, onClose }: CatalogPanelProps) {
       : `Connected ${nameForRequest}.`;
     try {
       if (editing) {
-        await updateCatalog(nameForRequest, buildBody(), controller.signal);
+        if (version === null) {
+          throw new Error('Catalog settings are still loading.');
+        }
+        await updateCatalog(
+          nameForRequest,
+          buildBody(),
+          version,
+          controller.signal,
+        );
       } else {
         await addCatalog(buildBody(), controller.signal);
       }
@@ -375,6 +386,15 @@ export function CatalogPanel({ open, catalog, onClose }: CatalogPanelProps) {
       }
       const apiError = err instanceof ApiError ? err : null;
       const presentation = presentError(apiError?.body?.code);
+      if (editing && apiError?.body?.code === 'CONFLICT') {
+        setError(
+          apiError.body.message ??
+            'This catalog changed since you opened it. Reload the latest settings before saving.',
+        );
+        setErrorCode(apiError.body.code);
+        setConnectStatus('conflict');
+        return;
+      }
       // Prefer the server's code-specific message. When the server could not
       // be parsed or the request never reached it, fall back to the
       // presentation copy so the user still gets actionable guidance.
@@ -396,6 +416,13 @@ export function CatalogPanel({ open, catalog, onClose }: CatalogPanelProps) {
       }
       connectAbortRef.current = null;
     }
+  }
+
+  function reloadLatest() {
+    setConnectStatus(null);
+    setError(null);
+    setErrorCode(null);
+    setReloadKey((key) => key + 1);
   }
 
   const busy = connectStatus !== null;
@@ -764,6 +791,7 @@ export function CatalogPanel({ open, catalog, onClose }: CatalogPanelProps) {
             errorCode={errorCode}
             onCancel={cancelConnection}
             onBack={() => setConnectStatus(null)}
+            onReload={reloadLatest}
             onClose={onClose}
           />
         </>

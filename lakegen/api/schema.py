@@ -74,6 +74,7 @@ class CatalogSettingsResponse(APIModel):
 
     name: str
     connected: bool
+    version: int
     lakehouse: str
     catalog_type: str
     warehouse: str

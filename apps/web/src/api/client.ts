@@ -150,12 +150,14 @@ export function addCatalog(
 export function updateCatalog(
   name: string,
   body: CatalogCreateRequest,
+  version: number,
   signal?: AbortSignal,
 ): Promise<CatalogResponse> {
   return request(
     `/v1/catalogs/${encodeURIComponent(name)}`,
     {
       method: 'PUT',
+      headers: { 'If-Match': String(version) },
       body: JSON.stringify(body),
       signal,
     },

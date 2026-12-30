@@ -59,6 +59,7 @@ interface LakeGenValue {
   updateCatalog: (
     name: string,
     body: CatalogCreateRequest,
+    version: number,
     signal?: AbortSignal,
   ) => Promise<void>;
   removeCatalog: (name: string) => Promise<void>;
@@ -796,8 +797,13 @@ export function LakeGenProvider({ children }: { children: React.ReactNode }) {
   }, [updateActiveCatalog]);
 
   const updateCatalog = useCallback(
-    async (name: string, body: CatalogCreateRequest, signal?: AbortSignal) => {
-      const updated = await updateCatalogRequest(name, body, signal);
+    async (
+      name: string,
+      body: CatalogCreateRequest,
+      version: number,
+      signal?: AbortSignal,
+    ) => {
+      const updated = await updateCatalogRequest(name, body, version, signal);
       const existing = catalogsRef.current.some(
         (catalog) => catalog.name === updated.name,
       );

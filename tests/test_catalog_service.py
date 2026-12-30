@@ -126,12 +126,13 @@ def test_update_rotates_connection_and_closes_previous(
     service.get_connection("prod")
     rotated = _rest_spec().model_copy(update={"token": "rotated-token"})
 
-    info = service.update(rotated)
+    info = service.update(rotated, expected_version=1)
 
     new.connect.assert_called_once_with()
     new.test_connection.assert_called_once_with()
     repository.update.assert_called_once()
     assert repository.update.call_args.args[0]["token"] == "rotated-token"
+    assert repository.update.call_args.kwargs == {"expected_version": 1}
     old.close.assert_called_once_with()
     assert service.get_connection("prod") is new
     assert info.name == "prod"
@@ -162,7 +163,7 @@ def test_update_keeps_old_connection_when_new_connection_fails(
     service.get_connection("prod")
 
     with pytest.raises(BaseError):
-        service.update(_rest_spec())
+        service.update(_rest_spec(), expected_version=1)
 
     failing.close.assert_called_once_with()
     old.close.assert_not_called()
@@ -191,8 +192,40 @@ def test_update_closes_new_connection_when_persistence_fails(
     repository.update.side_effect = RuntimeError("database unavailable")
 
     with pytest.raises(RuntimeError, match="database unavailable"):
-        service.update(_rest_spec())
+        service.update(_rest_spec(), expected_version=1)
 
+    replacement.close.assert_called_once_with()
+    old.close.assert_not_called()
+    assert service.get_connection("prod") is old
+
+
+def test_update_conflict_keeps_old_connection(
+    repository,
+) -> None:
+    old = MagicMock()
+    old.connect.return_value = old
+    replacement = MagicMock()
+    replacement.connect.return_value = replacement
+    connections = iter([old, replacement])
+    service = CatalogService(
+        repository=repository,
+        factory=lambda _spec: next(connections),
+    )
+    repository.exists.return_value = True
+    repository.get.return_value = {
+        **_metadata(),
+        "rest_catalog_url": "http://old.example",
+    }
+    service.get_connection("prod")
+    repository.update.side_effect = BaseError(
+        ErrorCode.CONFLICT,
+        "Catalog changed since it was loaded.",
+    )
+
+    with pytest.raises(BaseError) as exc_info:
+        service.update(_rest_spec(), expected_version=1)
+
+    assert exc_info.value.code == ErrorCode.CONFLICT
     replacement.close.assert_called_once_with()
     old.close.assert_not_called()
     assert service.get_connection("prod") is old
@@ -205,7 +238,7 @@ def test_update_missing_catalog_does_not_open_connection(
     service = CatalogService(repository=repository, factory=factory)
 
     with pytest.raises(BaseError) as exc_info:
-        service.update(_rest_spec())
+        service.update(_rest_spec(), expected_version=1)
 
     assert exc_info.value.code == ErrorCode.NOT_FOUND
     factory.assert_not_called()
@@ -222,7 +255,7 @@ def test_update_replaces_config_and_credentials(
         update={"warehouse": "s3://new", "token": "rotated-token"}
     )
 
-    service.update(updated)
+    service.update(updated, expected_version=1)
 
     stored = repository.update.call_args.args[0]
     assert stored["warehouse"] == "s3://new"
@@ -230,15 +263,19 @@ def test_update_replaces_config_and_credentials(
 
 
 def test_get_settings_includes_saved_secrets(service, repository) -> None:
-    repository.get.return_value = {
-        **_rest_spec().model_dump(exclude_none=True),
-        "token": "secret-token",
-    }
+    repository.get_with_version.return_value = (
+        {
+            **_rest_spec().model_dump(exclude_none=True),
+            "token": "secret-token",
+        },
+        7,
+    )
 
     settings = service.get_settings("prod")
 
     assert settings.values["rest_catalog_url"] == "http://catalog.example"
     assert settings.values["token"] == "secret-token"
+    assert settings.version == 7
     assert settings.connected is False
 
 

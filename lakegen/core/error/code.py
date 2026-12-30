@@ -19,6 +19,7 @@ class ErrorCode(str, Enum):
     NOT_FOUND = "NOT_FOUND"
     SESSION_NOT_FOUND = "SESSION_NOT_FOUND"
     ALREADY_EXISTS = "ALREADY_EXISTS"
+    CONFLICT = "CONFLICT"
 
     # Auth when reaching an external catalog or its storage.
     UNAUTHENTICATED = "UNAUTHENTICATED"

@@ -102,6 +102,8 @@ export interface paths {
         /**
          * Update Catalog
          * @description Replace a catalog's configuration and credentials.
+         *
+         *     Requires ``If-Match`` with the version returned by the settings endpoint.
          */
         put: operations["update_catalog_v1_catalogs__name__put"];
         post?: never;
@@ -234,6 +236,8 @@ export interface components {
             name: string;
             /** Connected */
             connected: boolean;
+            /** Version */
+            version: number;
             /** Lakehouse */
             lakehouse: string;
             /** Catalog Type */
@@ -346,7 +350,7 @@ export interface components {
          *     than a generic status taxonomy.
          * @enum {string}
          */
-        ErrorCode: "INVALID_ARGUMENT" | "INVALID_TYPE" | "METHOD_NOT_ALLOWED" | "NOT_FOUND" | "SESSION_NOT_FOUND" | "ALREADY_EXISTS" | "UNAUTHENTICATED" | "PERMISSION_DENIED" | "CONNECTION_FAILED" | "CONNECTION_TIMEOUT" | "UNAVAILABLE" | "KEYRING" | "JSON" | "INFERENCE_FAILED" | "RATE_LIMITED" | "MODEL_NOT_FOUND" | "PROVIDER_NOT_FOUND" | "INTERNAL";
+        ErrorCode: "INVALID_ARGUMENT" | "INVALID_TYPE" | "METHOD_NOT_ALLOWED" | "NOT_FOUND" | "SESSION_NOT_FOUND" | "ALREADY_EXISTS" | "CONFLICT" | "UNAUTHENTICATED" | "PERMISSION_DENIED" | "CONNECTION_FAILED" | "CONNECTION_TIMEOUT" | "UNAVAILABLE" | "KEYRING" | "JSON" | "INFERENCE_FAILED" | "RATE_LIMITED" | "MODEL_NOT_FOUND" | "PROVIDER_NOT_FOUND" | "INTERNAL";
         /**
          * GlueCatalogSpec
          * @description Catalog specification for the Glue catalog implementation.
@@ -1416,7 +1420,9 @@ export interface operations {
     update_catalog_v1_catalogs__name__put: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                "If-Match": string;
+            };
             path: {
                 name: string;
             };

@@ -200,7 +200,7 @@ def test_rotate_during_tool_call_keeps_old_connection_until_release():
     )
     try:
         assert started.wait(timeout=2)
-        catalogs.update(spec)
+        catalogs.update(spec, expected_version=1)
         assert old.closed is False
     finally:
         release.set()
