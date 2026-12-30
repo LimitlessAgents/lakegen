@@ -117,8 +117,8 @@ class ToolRuntime:
                 arguments = {**arguments, "name": catalog_name}
             validated = tool.arguments_model.model_validate(arguments)
             if tool.requires_catalog:
-                catalog = self._catalogs.get_connection(catalog_name)
-                result = tool.handler(validated, catalog)
+                with self._catalogs.connection(catalog_name) as catalog:
+                    result = tool.handler(validated, catalog)
             else:
                 result = tool.handler(validated)
 

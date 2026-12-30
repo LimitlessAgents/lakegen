@@ -6,7 +6,8 @@ Callers should use ``CatalogService`` for persistence and live connections.
 from __future__ import annotations
 
 import threading
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
+from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Any
 
@@ -59,6 +60,8 @@ class CatalogService:
         self._repository = repository
         self._factory = factory
         self._connections: dict[str, BaseCatalog] = {}
+        self._active_uses: dict[int, int] = {}
+        self._retired: dict[int, BaseCatalog] = {}
         self._lock = threading.RLock()
 
     def add(self, spec: ResolvedCatalogSpec) -> CatalogInfo:
@@ -96,7 +99,7 @@ class CatalogService:
             previous = self._connections.pop(spec.name, None)
             self._connections[spec.name] = catalog
             if previous is not None and previous is not catalog:
-                previous.close()
+                self._retire_connection(previous)
             return self._info_from_spec(spec, connected=True)
 
     def test_connection(self, catalog: BaseCatalog) -> None:
@@ -106,14 +109,29 @@ class CatalogService:
     def get_connection(self, name: str) -> BaseCatalog:
         """Return a cached catalog or rebuild it from its stored specification."""
         with self._lock:
-            connection = self._connections.get(name)
-            if connection is not None:
-                return connection
+            return self._get_or_open_connection(name)
 
-            spec = resolve_catalog_spec(self._repository.get(name))
-            connection = self._open_connection(spec)
-            self._connections[name] = connection
-            return connection
+    @contextmanager
+    def connection(self, name: str) -> Iterator[BaseCatalog]:
+        """Borrow the live connection until the caller finishes with it."""
+        with self._lock:
+            connection = self._get_or_open_connection(name)
+            key = id(connection)
+            self._active_uses[key] = self._active_uses.get(key, 0) + 1
+
+        try:
+            yield connection
+        finally:
+            with self._lock:
+                key = id(connection)
+                remaining = self._active_uses.get(key, 0) - 1
+                if remaining > 0:
+                    self._active_uses[key] = remaining
+                else:
+                    self._active_uses.pop(key, None)
+                    retired = self._retired.pop(key, None)
+                    if retired is not None:
+                        retired.close()
 
     def delete(self, name: str) -> None:
         """Delete a catalog and close its cached connection."""
@@ -122,7 +140,7 @@ class CatalogService:
             self._repository.delete(name)
             connection = self._connections.pop(name, None)
             if connection is not None:
-                connection.close()
+                self._retire_connection(connection)
 
     def list(self) -> list[CatalogInfo]:
         """Return all registered catalogs with public metadata."""
@@ -154,6 +172,23 @@ class CatalogService:
                 ErrorCode.NOT_FOUND,
                 f"Catalog {name!r} is not registered.",
             )
+
+    def _get_or_open_connection(self, name: str) -> BaseCatalog:
+        connection = self._connections.get(name)
+        if connection is not None:
+            return connection
+
+        spec = resolve_catalog_spec(self._repository.get(name))
+        connection = self._open_connection(spec)
+        self._connections[name] = connection
+        return connection
+
+    def _retire_connection(self, connection: BaseCatalog) -> None:
+        key = id(connection)
+        if self._active_uses.get(key, 0) == 0:
+            connection.close()
+            return
+        self._retired[key] = connection
 
     def _open_connection(self, spec: ResolvedCatalogSpec) -> BaseCatalog:
         catalog = self._factory(spec)
