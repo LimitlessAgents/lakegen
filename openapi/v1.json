@@ -865,7 +865,7 @@
           "catalogs"
         ],
         "summary": "Update Catalog",
-        "description": "Replace a catalog.\n\nOmitted secret fields keep their stored values; send ``null`` or an empty\nstring to remove a saved secret.",
+        "description": "Replace a catalog's configuration and credentials.",
         "operationId": "update_catalog_v1_catalogs__name__put",
         "parameters": [
           {
@@ -2342,6 +2342,28 @@
             "type": "string",
             "title": "Warehouse"
           },
+          "access_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Access Key"
+          },
+          "secret_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Secret Key"
+          },
           "region": {
             "anyOf": [
               {
@@ -2375,6 +2397,28 @@
             ],
             "title": "Glue Catalog Id"
           },
+          "glue_access_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Glue Access Key"
+          },
+          "glue_secret_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Glue Secret Key"
+          },
           "glue_endpoint": {
             "anyOf": [
               {
@@ -2407,6 +2451,28 @@
               }
             ],
             "title": "Rest Catalog Url"
+          },
+          "token": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Token"
+          },
+          "credential": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Credential"
           },
           "oauth2_uri": {
             "anyOf": [
@@ -2501,6 +2567,17 @@
             ],
             "title": "Username"
           },
+          "password": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Password"
+          },
           "database": {
             "anyOf": [
               {
@@ -2511,13 +2588,6 @@
               }
             ],
             "title": "Database"
-          },
-          "configured_secrets": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array",
-            "title": "Configured Secrets"
           }
         },
         "additionalProperties": false,
@@ -2527,11 +2597,10 @@
           "connected",
           "lakehouse",
           "catalog_type",
-          "warehouse",
-          "configured_secrets"
+          "warehouse"
         ],
         "title": "CatalogSettingsResponse",
-        "description": "Editable catalog configuration without stored secret values."
+        "description": "Full editable catalog configuration including saved secrets."
       },
       "CreateSessionRequest": {
         "properties": {

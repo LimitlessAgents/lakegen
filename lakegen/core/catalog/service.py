@@ -13,11 +13,7 @@ from typing import Any
 
 from lakegen.core.catalog.base import BaseCatalog
 from lakegen.core.catalog.factory import create_catalog
-from lakegen.core.catalog.model import (
-    CATALOG_SECRET_FIELDS,
-    ResolvedCatalogSpec,
-    resolve_catalog_spec,
-)
+from lakegen.core.catalog.model import ResolvedCatalogSpec, resolve_catalog_spec
 from lakegen.core.error.base import BaseError
 from lakegen.core.error.code import ErrorCode
 from lakegen.core.persistence.repository.catalog_repository import (
@@ -52,11 +48,10 @@ class CatalogInfo:
 
 @dataclass(frozen=True)
 class CatalogSettings:
-    """Editable catalog settings without secret values."""
+    """Editable catalog settings including saved credentials."""
 
     connected: bool
     values: dict[str, object]
-    configured_secrets: tuple[str, ...]
 
 
 class CatalogService:
@@ -95,17 +90,10 @@ class CatalogService:
             self._connections[spec.name] = catalog
             return self._info_from_spec(spec, connected=True)
 
-    def update(
-        self,
-        spec: ResolvedCatalogSpec,
-        *,
-        preserve_missing_secrets: bool = False,
-    ) -> CatalogInfo:
+    def update(self, spec: ResolvedCatalogSpec) -> CatalogInfo:
         """Replace a catalog's config and credentials, refreshing its connection."""
         with self._lock:
             self.require(spec.name)
-            if preserve_missing_secrets:
-                spec = self._preserve_missing_secrets(spec)
             catalog = self._open_connection(spec)
             try:
                 self._repository.update(spec.model_dump(exclude_none=True))
@@ -178,21 +166,12 @@ class CatalogService:
         )
 
     def get_settings(self, name: str) -> CatalogSettings:
-        """Return editable settings without exposing stored secret values."""
+        """Return the full editable settings for a catalog."""
         with self._lock:
             spec = resolve_catalog_spec(self._repository.get(name))
-            data = spec.model_dump(exclude_none=True)
-            values = {
-                key: value
-                for key, value in data.items()
-                if key not in CATALOG_SECRET_FIELDS
-            }
             return CatalogSettings(
                 connected=name in self._connections,
-                values=values,
-                configured_secrets=tuple(
-                    sorted(field for field in CATALOG_SECRET_FIELDS if data.get(field))
-                ),
+                values=spec.model_dump(exclude_none=True),
             )
 
     def exists(self, name: str) -> bool:
@@ -207,25 +186,6 @@ class CatalogService:
                 ErrorCode.NOT_FOUND,
                 f"Catalog {name!r} is not registered.",
             )
-
-    def _preserve_missing_secrets(
-        self,
-        spec: ResolvedCatalogSpec,
-    ) -> ResolvedCatalogSpec:
-        existing = resolve_catalog_spec(self._repository.get(spec.name))
-        merged = spec.model_dump(exclude_none=True)
-        stored = existing.model_dump(exclude_none=True)
-        provided = spec.model_fields_set
-        for field in CATALOG_SECRET_FIELDS:
-            value = merged.get(field)
-            if isinstance(value, str) and not value.strip():
-                merged.pop(field, None)
-            # Omitted secret fields keep their stored value because the
-            # settings API never returns them to the client. Explicit values
-            # win; explicit null/blank clears the secret.
-            if field not in provided and stored.get(field):
-                merged[field] = stored[field]
-        return resolve_catalog_spec(merged)
 
     def _get_or_open_connection(self, name: str) -> BaseCatalog:
         connection = self._connections.get(name)

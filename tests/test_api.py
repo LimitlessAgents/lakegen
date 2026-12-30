@@ -55,7 +55,7 @@ def catalogs() -> MagicMock:
         catalog_type=spec.catalog_type,
         warehouse=spec.warehouse,
     )
-    svc.update.side_effect = lambda spec, **_kwargs: CatalogInfo(
+    svc.update.side_effect = lambda spec: CatalogInfo(
         name=spec.name,
         connected=True,
         lakehouse=spec.lakehouse,
@@ -70,8 +70,8 @@ def catalogs() -> MagicMock:
             "catalog_type": "rest",
             "warehouse": "s3://wh",
             "rest_catalog_url": "https://catalog.example",
+            "token": "secret-token",
         },
-        configured_secrets=("token",),
     )
     return svc
 
@@ -181,7 +181,7 @@ def test_add_catalog(client: TestClient, catalogs: MagicMock) -> None:
     catalogs.add.assert_called_once()
 
 
-def test_get_catalog_settings_omits_secret_values(
+def test_get_catalog_settings_includes_saved_secrets(
     client: TestClient,
     catalogs: MagicMock,
 ) -> None:
@@ -189,8 +189,8 @@ def test_get_catalog_settings_omits_secret_values(
     assert res.status_code == 200
     body = res.json()
     assert body["rest_catalog_url"] == "https://catalog.example"
-    assert body["configured_secrets"] == ["token"]
-    assert "token" not in body
+    assert body["token"] == "secret-token"
+    assert "configured_secrets" not in body
     catalogs.get_settings.assert_called_once_with("prod")
 
 
@@ -201,33 +201,15 @@ def test_update_catalog(client: TestClient, catalogs: MagicMock) -> None:
         "name": "prod",
         "warehouse": "s3://new",
         "rest_catalog_url": "http://catalog.example",
+        "token": "rotated-token",
     }
     res = client.put("/v1/catalogs/prod", json=body)
     assert res.status_code == 200
     assert res.json()["warehouse"] == "s3://new"
     catalogs.update.assert_called_once()
-    assert catalogs.update.call_args.kwargs == {"preserve_missing_secrets": True}
-    assert catalogs.update.call_args.args[0].name == "prod"
-
-
-def test_update_catalog_allows_clearing_saved_secret(
-    client: TestClient,
-    catalogs: MagicMock,
-) -> None:
-    body = {
-        "lakehouse": "iceberg",
-        "catalog_type": "rest",
-        "name": "prod",
-        "warehouse": "s3://new",
-        "rest_catalog_url": "http://catalog.example",
-        "token": None,
-    }
-    res = client.put("/v1/catalogs/prod", json=body)
-    assert res.status_code == 200
     spec = catalogs.update.call_args.args[0]
-    assert spec.token is None
-    assert "token" in spec.model_fields_set
-    assert catalogs.update.call_args.kwargs == {"preserve_missing_secrets": True}
+    assert spec.name == "prod"
+    assert spec.token == "rotated-token"
 
 
 def test_update_catalog_rejects_name_mismatch(

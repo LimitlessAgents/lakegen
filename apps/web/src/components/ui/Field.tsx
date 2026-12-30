@@ -7,7 +7,6 @@ interface FieldProps {
   onChange: (value: string) => void;
   placeholder?: string;
   hint?: string;
-  hintAction?: { label: string; onClick: () => void };
   secret?: boolean;
   mono?: boolean;
   required?: boolean;
@@ -25,7 +24,6 @@ export function Field({
   onChange,
   placeholder,
   hint,
-  hintAction,
   secret = false,
   mono = false,
   required = false,
@@ -83,15 +81,6 @@ export function Field({
         )}
       </div>
       {hint && <p id={hintId} className="mt-1 text-xs leading-snug text-ink-faint">{hint}</p>}
-      {hintAction && (
-        <button
-          type="button"
-          onClick={hintAction.onClick}
-          className="mt-1 text-xs font-medium text-accent hover:underline"
-        >
-          {hintAction.label}
-        </button>
-      )}
       {error && <p id={errorId} className="mt-1 text-xs leading-snug text-err">{error}</p>}
     </div>
   );

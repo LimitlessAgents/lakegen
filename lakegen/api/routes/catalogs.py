@@ -55,7 +55,6 @@ def get_catalog_settings(
     return CatalogSettingsResponse(
         **settings.values,
         connected=settings.connected,
-        configured_secrets=list(settings.configured_secrets),
     )
 
 
@@ -75,17 +74,13 @@ def update_catalog(
     _principal: Principal = Depends(require_principal),
     catalogs: CatalogService = Depends(get_catalogs),
 ) -> CatalogResponse:
-    """Replace a catalog.
-
-    Omitted secret fields keep their stored values; send ``null`` or an empty
-    string to remove a saved secret.
-    """
+    """Replace a catalog's configuration and credentials."""
     if body.name != name:
         raise BaseError(
             ErrorCode.INVALID_ARGUMENT,
             "Catalog name in the path and request body must match.",
         )
-    return _to_response(catalogs.update(body, preserve_missing_secrets=True))
+    return _to_response(catalogs.update(body))
 
 
 @router.delete("/{name}", status_code=status.HTTP_204_NO_CONTENT)

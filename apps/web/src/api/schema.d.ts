@@ -101,10 +101,7 @@ export interface paths {
         get: operations["get_catalog_v1_catalogs__name__get"];
         /**
          * Update Catalog
-         * @description Replace a catalog.
-         *
-         *     Omitted secret fields keep their stored values; send ``null`` or an empty
-         *     string to remove a saved secret.
+         * @description Replace a catalog's configuration and credentials.
          */
         put: operations["update_catalog_v1_catalogs__name__put"];
         post?: never;
@@ -230,7 +227,7 @@ export interface components {
         };
         /**
          * CatalogSettingsResponse
-         * @description Editable catalog configuration without stored secret values.
+         * @description Full editable catalog configuration including saved secrets.
          */
         CatalogSettingsResponse: {
             /** Name */
@@ -243,18 +240,30 @@ export interface components {
             catalog_type: string;
             /** Warehouse */
             warehouse: string;
+            /** Access Key */
+            access_key?: string | null;
+            /** Secret Key */
+            secret_key?: string | null;
             /** Region */
             region?: string | null;
             /** Endpoint */
             endpoint?: string | null;
             /** Glue Catalog Id */
             glue_catalog_id?: string | null;
+            /** Glue Access Key */
+            glue_access_key?: string | null;
+            /** Glue Secret Key */
+            glue_secret_key?: string | null;
             /** Glue Endpoint */
             glue_endpoint?: string | null;
             /** Glue Region */
             glue_region?: string | null;
             /** Rest Catalog Url */
             rest_catalog_url?: string | null;
+            /** Token */
+            token?: string | null;
+            /** Credential */
+            credential?: string | null;
             /** Oauth2 Uri */
             oauth2_uri?: string | null;
             /** Scope */
@@ -276,10 +285,10 @@ export interface components {
             port?: number | null;
             /** Username */
             username?: string | null;
+            /** Password */
+            password?: string | null;
             /** Database */
             database?: string | null;
-            /** Configured Secrets */
-            configured_secrets: string[];
         };
         /**
          * CreateSessionRequest
