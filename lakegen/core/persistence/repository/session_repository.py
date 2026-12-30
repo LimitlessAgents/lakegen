@@ -169,7 +169,10 @@ class SessionRepository(Repository):
 
     def delete_subtree(self, identifiers: str | Sequence[str]) -> list[str]:
         """Delete roots, all descendants, and their turns in one transaction."""
-        ids = [identifiers] if isinstance(identifiers, str) else list(identifiers)
+        if isinstance(identifiers, str):
+            ids = [identifiers]
+        else:
+            ids = list(dict.fromkeys(identifiers))
         if not ids:
             return []
 
@@ -177,6 +180,44 @@ class SessionRepository(Repository):
             self._database.transaction() as connection,
             connection.cursor(row_factory=dict_row) as cursor,
         ):
+            cursor.execute(
+                """
+                WITH RECURSIVE requested AS (
+                    SELECT id, parent_id
+                    FROM sessions
+                    WHERE id = ANY(%s)
+                ),
+                ancestors AS (
+                    SELECT id AS requested_id, parent_id AS ancestor_id
+                    FROM requested
+                    UNION ALL
+                    SELECT ancestors.requested_id, parent.parent_id
+                    FROM ancestors
+                    JOIN sessions AS parent ON parent.id = ancestors.ancestor_id
+                )
+                SELECT requested.id AS requested_id,
+                       EXISTS (
+                           SELECT 1
+                           FROM ancestors
+                           WHERE ancestors.requested_id = requested.id
+                             AND ancestors.ancestor_id = ANY(%s)
+                       ) AS has_requested_ancestor
+                FROM requested
+                """,
+                (ids, ids),
+            )
+            requested_rows = cursor.fetchall()
+            found = {str(row["requested_id"]) for row in requested_rows}
+            missing = [identifier for identifier in ids if identifier not in found]
+            if missing:
+                self._raise_not_found(missing[0])
+            redundant = {
+                str(row["requested_id"])
+                for row in requested_rows
+                if bool(row["has_requested_ancestor"])
+            }
+            roots = [identifier for identifier in ids if identifier not in redundant]
+
             cursor.execute(
                 """
                 WITH RECURSIVE subtree AS (
@@ -188,18 +229,13 @@ class SessionRepository(Repository):
                     FROM sessions AS child
                     JOIN subtree ON child.parent_id = subtree.id
                 )
-                SELECT id, MIN(depth) AS depth
+                SELECT id, depth
                 FROM subtree
-                GROUP BY id
-                ORDER BY MIN(depth) DESC, id
+                ORDER BY depth DESC, id
                 """,
-                (ids,),
+                (roots,),
             )
             rows = cursor.fetchall()
-            found_roots = {str(row["id"]) for row in rows if int(row["depth"]) == 0}
-            missing = set(ids) - found_roots
-            if missing:
-                self._raise_not_found(next(iter(missing)))
 
             subtree_ids = [str(row["id"]) for row in rows]
             self._database.execute(

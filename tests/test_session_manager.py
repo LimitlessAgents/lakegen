@@ -531,7 +531,70 @@ def test_delete_blocks_descendant_spawn_and_send_before_deleting_rows(
     future.result(timeout=2)
 
 
-def test_delete_closes_descendant_discovered_by_repository_delete(
+def test_delete_blocks_child_creation_during_descendant_lookup(
+    registered_catalog,
+):
+    env = _env()
+    mgr = SessionManager(env=env)
+    parent = open_session(
+        mgr,
+        _config(),
+        owner_id=_OWNER,
+        catalog_name=registered_catalog,
+    )
+    lookup_started = threading.Event()
+    release_lookup = threading.Event()
+    deleting_rows = threading.Event()
+    release_delete = threading.Event()
+
+    def list_descendants(session_id):
+        assert session_id == parent.id
+        lookup_started.set()
+        assert release_lookup.wait(timeout=2)
+        return []
+
+    def delete_rows(_ids):
+        deleting_rows.set()
+        assert release_delete.wait(timeout=2)
+        return []
+
+    env.session_repository.list_descendant_ids.side_effect = list_descendants
+    env.session_repository.delete_subtree.side_effect = delete_rows
+    create_started = threading.Event()
+    create_errors: list[BaseError] = []
+
+    def create_child() -> None:
+        create_started.set()
+        try:
+            mgr.create(_config(), owner_id=_OWNER, parent_id=parent.id)
+        except BaseError as error:
+            create_errors.append(error)
+
+    executor = ThreadPoolExecutor(max_workers=2)
+    try:
+        delete_future = executor.submit(mgr.delete, parent.id)
+        assert lookup_started.wait(timeout=1)
+        create_future = executor.submit(create_child)
+        assert create_started.wait(timeout=1)
+        time.sleep(0.05)
+        assert not create_future.done()
+
+        release_lookup.set()
+        assert deleting_rows.wait(timeout=1)
+        create_future.result(timeout=1)
+        assert len(create_errors) == 1
+        assert isinstance(create_errors[0], BaseError)
+        assert "not found" in str(create_errors[0])
+        env.session_repository.create.assert_called_once()
+    finally:
+        release_lookup.set()
+        release_delete.set()
+        executor.shutdown(wait=True)
+
+    delete_future.result(timeout=2)
+
+
+def test_delete_waits_for_active_descendant_before_deleting_rows(
     registered_catalog,
 ):
     env = _env()
@@ -543,18 +606,48 @@ def test_delete_closes_descendant_discovered_by_repository_delete(
         catalog_name=registered_catalog,
     )
     child = mgr.get(parent.spawn(_config()))
-    env.session_repository.delete_subtree.return_value = [child.id]
+    lookup_finished = threading.Event()
 
-    mgr.delete(parent.id)
+    def list_descendants(_session_id):
+        lookup_finished.set()
+        return [child.id]
 
-    assert parent.state.closed is True
+    env.session_repository.list_descendant_ids.side_effect = list_descendants
+    holding = threading.Event()
+    release = threading.Event()
+
+    def hold_child_lock() -> None:
+        with child._lock:
+            holding.set()
+            release.wait(timeout=5)
+
+    holder = threading.Thread(target=hold_child_lock)
+    holder.start()
+    assert holding.wait(timeout=1)
+
+    delete_done = threading.Event()
+
+    def do_delete() -> None:
+        mgr.delete(parent.id)
+        delete_done.set()
+
+    deleter = threading.Thread(target=do_delete)
+    deleter.start()
+    try:
+        assert lookup_finished.wait(timeout=1)
+        time.sleep(0.05)
+        assert not delete_done.is_set()
+        assert child.state.closed is False
+        env.session_repository.delete_subtree.assert_not_called()
+    finally:
+        release.set()
+        holder.join(timeout=2)
+        deleter.join(timeout=2)
+
+    assert delete_done.is_set()
     assert child.state.closed is True
-    env.session_repository.get.side_effect = BaseError(
-        ErrorCode.NOT_FOUND,
-        "missing",
-    )
-    with pytest.raises(BaseError):
-        mgr.get(child.id)
+    assert parent.state.closed is True
+    env.session_repository.delete_subtree.assert_called_once_with(parent.id)
 
 
 def test_delete_quiesces_session_without_blocking_unrelated_sessions(
@@ -593,7 +686,8 @@ def test_delete_quiesces_session_without_blocking_unrelated_sessions(
     time.sleep(0.05)
     assert not delete_done.is_set()
     assert active.state.closed is False
-    assert mgr.get(active.id) is active
+    with pytest.raises(BaseError, match="not found"):
+        mgr.get(active.id)
     assert mgr.get(other.id) is other
     created_id = mgr.create(
         _config(), owner_id=_OWNER, catalog_name=registered_catalog
