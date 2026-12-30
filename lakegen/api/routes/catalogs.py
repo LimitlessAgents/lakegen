@@ -75,6 +75,11 @@ def update_catalog(
     _principal: Principal = Depends(require_principal),
     catalogs: CatalogService = Depends(get_catalogs),
 ) -> CatalogResponse:
+    """Replace a catalog.
+
+    Omitted secret fields keep their stored values; send ``null`` or an empty
+    string to remove a saved secret.
+    """
     if body.name != name:
         raise BaseError(
             ErrorCode.INVALID_ARGUMENT,

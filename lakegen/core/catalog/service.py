@@ -215,12 +215,15 @@ class CatalogService:
         existing = resolve_catalog_spec(self._repository.get(spec.name))
         merged = spec.model_dump(exclude_none=True)
         stored = existing.model_dump(exclude_none=True)
+        provided = spec.model_fields_set
         for field in CATALOG_SECRET_FIELDS:
             value = merged.get(field)
             if isinstance(value, str) and not value.strip():
                 merged.pop(field, None)
-                value = None
-            if value is None and stored.get(field):
+            # Omitted secret fields keep their stored value because the
+            # settings API never returns them to the client. Explicit values
+            # win; explicit null/blank clears the secret.
+            if field not in provided and stored.get(field):
                 merged[field] = stored[field]
         return resolve_catalog_spec(merged)
 

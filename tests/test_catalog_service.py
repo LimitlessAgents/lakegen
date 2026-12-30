@@ -231,22 +231,24 @@ def test_update_preserves_missing_secrets_when_requested(
     assert stored["token"] == "stored-token"
 
 
-def test_update_preserves_blank_secrets_when_requested(
+@pytest.mark.parametrize("value", [None, "", "   "])
+def test_update_explicit_blank_secret_clears_stored_secret(
     service,
     repository,
     catalog,
+    value,
 ) -> None:
     repository.exists.return_value = True
     repository.get.return_value = {
         **_rest_spec().model_dump(exclude_none=True),
         "token": "stored-token",
     }
-    updated = _rest_spec().model_copy(update={"token": "   "})
+    updated = _rest_spec().model_copy(update={"token": value})
 
     service.update(updated, preserve_missing_secrets=True)
 
     stored = repository.update.call_args.args[0]
-    assert stored["token"] == "stored-token"
+    assert "token" not in stored
 
 
 def test_update_with_explicit_secret_replaces_stored_secret(

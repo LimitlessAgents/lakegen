@@ -210,6 +210,26 @@ def test_update_catalog(client: TestClient, catalogs: MagicMock) -> None:
     assert catalogs.update.call_args.args[0].name == "prod"
 
 
+def test_update_catalog_allows_clearing_saved_secret(
+    client: TestClient,
+    catalogs: MagicMock,
+) -> None:
+    body = {
+        "lakehouse": "iceberg",
+        "catalog_type": "rest",
+        "name": "prod",
+        "warehouse": "s3://new",
+        "rest_catalog_url": "http://catalog.example",
+        "token": None,
+    }
+    res = client.put("/v1/catalogs/prod", json=body)
+    assert res.status_code == 200
+    spec = catalogs.update.call_args.args[0]
+    assert spec.token is None
+    assert "token" in spec.model_fields_set
+    assert catalogs.update.call_args.kwargs == {"preserve_missing_secrets": True}
+
+
 def test_update_catalog_rejects_name_mismatch(
     client: TestClient,
     catalogs: MagicMock,

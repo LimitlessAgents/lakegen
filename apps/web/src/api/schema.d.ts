@@ -99,7 +99,13 @@ export interface paths {
         };
         /** Get Catalog */
         get: operations["get_catalog_v1_catalogs__name__get"];
-        /** Update Catalog */
+        /**
+         * Update Catalog
+         * @description Replace a catalog.
+         *
+         *     Omitted secret fields keep their stored values; send ``null`` or an empty
+         *     string to remove a saved secret.
+         */
         put: operations["update_catalog_v1_catalogs__name__put"];
         post?: never;
         /** Delete Catalog */

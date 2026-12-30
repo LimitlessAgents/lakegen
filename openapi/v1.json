@@ -865,6 +865,7 @@
           "catalogs"
         ],
         "summary": "Update Catalog",
+        "description": "Replace a catalog.\n\nOmitted secret fields keep their stored values; send ``null`` or an empty\nstring to remove a saved secret.",
         "operationId": "update_catalog_v1_catalogs__name__put",
         "parameters": [
           {

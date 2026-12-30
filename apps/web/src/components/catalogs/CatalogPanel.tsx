@@ -67,6 +67,7 @@ export function CatalogPanel({ open, catalog, onClose }: CatalogPanelProps) {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
   const [configuredSecrets, setConfiguredSecrets] = useState<Set<string>>(new Set());
+  const [clearedSecrets, setClearedSecrets] = useState<Set<string>>(new Set());
   const connectAbortRef = useRef<AbortController | null>(null);
   const timeoutRef = useRef<number | null>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
@@ -122,6 +123,7 @@ export function CatalogPanel({ open, catalog, onClose }: CatalogPanelProps) {
     setErrorCode(null);
     setConnectStatus(null);
     setConfiguredSecrets(new Set());
+    setClearedSecrets(new Set());
     setRegion('');
     setEndpoint('');
     setAccessKey('');
@@ -168,6 +170,7 @@ export function CatalogPanel({ open, catalog, onClose }: CatalogPanelProps) {
       settings.database_type === 'sqlite' ? 'sqlite' : 'postgresql',
     );
     setConfiguredSecrets(new Set(settings.configured_secrets));
+    setClearedSecrets(new Set());
   }
 
   function cancelConnection() {
@@ -255,15 +258,60 @@ export function CatalogPanel({ open, catalog, onClose }: CatalogPanelProps) {
     }
   }
 
+  function markCleared(field: string, cleared: boolean) {
+    setClearedSecrets((current) => {
+      const next = new Set(current);
+      if (cleared) next.add(field);
+      else next.delete(field);
+      return next;
+    });
+  }
+
+  function changeSecret(
+    field: string,
+    value: string,
+    setValue: (next: string) => void,
+  ) {
+    setValue(value);
+    if (value.length > 0 && clearedSecrets.has(field)) {
+      markCleared(field, false);
+    }
+  }
+
+  function toggleClearSecret(field: string, setValue: (next: string) => void) {
+    if (clearedSecrets.has(field)) {
+      markCleared(field, false);
+      return;
+    }
+    setValue('');
+    markCleared(field, true);
+  }
+
+  function secretFieldValue(field: string, value: string): string | null | undefined {
+    const provided = secretValue(value);
+    if (provided !== undefined) return provided;
+    return clearedSecrets.has(field) ? null : undefined;
+  }
+
   function secretHint(field: string, fallback?: string): string | undefined {
     if (editing && configuredSecrets.has(field)) {
-      return 'A value is saved. Leave blank to keep it, or enter a new value to replace it.';
+      return clearedSecrets.has(field)
+        ? 'Saved value will be removed when you save.'
+        : 'A value is saved. Leave blank to keep it, or enter a new value to replace it.';
     }
     return fallback;
   }
 
+  function secretAction(field: string, setValue: (next: string) => void) {
+    if (!editing || !configuredSecrets.has(field)) return undefined;
+    return {
+      label: clearedSecrets.has(field) ? 'Undo remove' : 'Remove saved value',
+      onClick: () => toggleClearSecret(field, setValue),
+    };
+  }
+
   function secretPlaceholder(field: string, fallback: string): string {
-    return editing && configuredSecrets.has(field)
+    return editing && configuredSecrets.has(field) && !clearedSecrets.has(field)
       ? 'Leave blank to keep saved value'
       : fallback;
   }
@@ -272,8 +320,8 @@ export function CatalogPanel({ open, catalog, onClose }: CatalogPanelProps) {
     return {
       region: omitEmpty(region),
       endpoint: omitEmpty(endpoint),
-      access_key: secretValue(accessKey),
-      secret_key: secretValue(secretKey),
+      access_key: secretFieldValue('access_key', accessKey),
+      secret_key: secretFieldValue('secret_key', secretKey),
     };
   }
 
@@ -298,8 +346,8 @@ export function CatalogPanel({ open, catalog, onClose }: CatalogPanelProps) {
         ...base,
         catalog_type: 'rest',
         rest_catalog_url: uri.trim(),
-        token: secretValue(token),
-        credential: secretValue(credential),
+        token: secretFieldValue('token', token),
+        credential: secretFieldValue('credential', credential),
         oauth2_uri: omitEmpty(oauth2Uri),
         scope: omitEmpty(scope),
         rest_signing_name: omitEmpty(signingName),
@@ -322,7 +370,7 @@ export function CatalogPanel({ open, catalog, onClose }: CatalogPanelProps) {
       host: host.trim(),
       port: sqlPort,
       username: user.trim(),
-      password: secretValue(password),
+      password: secretFieldValue('password', password),
       database: database.trim(),
     };
   }
@@ -578,24 +626,30 @@ export function CatalogPanel({ open, catalog, onClose }: CatalogPanelProps) {
                     <Field
                       label="Access key ID"
                       value={accessKey}
-                      onChange={setAccessKey}
+                      onChange={(value) =>
+                        changeSecret('access_key', value, setAccessKey)
+                      }
                       placeholder={secretPlaceholder('access_key', 'AKIA…')}
                       mono
                       hint={secretHint(
                         'access_key',
                         'Leave blank to use the default AWS credential chain.',
                       )}
+                      hintAction={secretAction('access_key', setAccessKey)}
                     />
                     <Field
                       label="Secret access key"
                       value={secretKey}
-                      onChange={setSecretKey}
+                      onChange={(value) =>
+                        changeSecret('secret_key', value, setSecretKey)
+                      }
                       placeholder={secretPlaceholder(
                         'secret_key',
                         '••••••••••••••••',
                       )}
                       secret
                       hint={secretHint('secret_key')}
+                      hintAction={secretAction('secret_key', setSecretKey)}
                     />
                   </section>
 
@@ -630,21 +684,27 @@ export function CatalogPanel({ open, catalog, onClose }: CatalogPanelProps) {
                       <Field
                         label="Bearer token"
                         value={token}
-                        onChange={setToken}
+                        onChange={(value) =>
+                          changeSecret('token', value, setToken)
+                        }
                         placeholder={secretPlaceholder('token', 'optional')}
                         secret
                         hint={secretHint('token')}
+                        hintAction={secretAction('token', setToken)}
                       />
                       <Field
                         label="Credential"
                         value={credential}
-                        onChange={setCredential}
+                        onChange={(value) =>
+                          changeSecret('credential', value, setCredential)
+                        }
                         placeholder={secretPlaceholder(
                           'credential',
                           'client:secret',
                         )}
                         secret
                         hint={secretHint('credential')}
+                        hintAction={secretAction('credential', setCredential)}
                       />
                       <Field
                         label="OAuth2 server URI"
@@ -740,13 +800,19 @@ export function CatalogPanel({ open, catalog, onClose }: CatalogPanelProps) {
                             <Field
                               label="Password"
                               value={password}
-                              onChange={setPassword}
+                              onChange={(value) =>
+                                changeSecret('password', value, setPassword)
+                              }
                               placeholder={secretPlaceholder(
                                 'password',
                                 '••••••••',
                               )}
                               secret
                               hint={secretHint('password')}
+                              hintAction={secretAction(
+                                'password',
+                                setPassword,
+                              )}
                             />
                           </div>
                         </>
