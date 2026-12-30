@@ -4,8 +4,9 @@ import { useLakeGen } from '../state/LakeGenContext';
 import { Button } from '../components/ui/Button';
 import { ConfirmDialog } from '../components/ui/ConfirmDialog';
 import { useToast } from '../components/ui/Toast';
+import type { CatalogResponse } from '../api/types';
 import { CatalogRow } from '../components/catalogs/CatalogRow';
-import { AddCatalogPanel } from '../components/catalogs/AddCatalogPanel';
+import { CatalogPanel } from '../components/catalogs/CatalogPanel';
 
 export function Catalogs() {
   const { notify } = useToast();
@@ -18,6 +19,7 @@ export function Catalogs() {
     removeCatalog,
   } = useLakeGen();
   const [panelOpen, setPanelOpen] = useState(false);
+  const [editingCatalog, setEditingCatalog] = useState<CatalogResponse | null>(null);
   const [catalogToRemove, setCatalogToRemove] = useState<string | null>(null);
   const [removingName, setRemovingName] = useState<string | null>(null);
   const [removeError, setRemoveError] = useState<string | null>(null);
@@ -25,6 +27,16 @@ export function Catalogs() {
   useEffect(() => {
     document.title = 'Catalogs · LakeGen';
   }, []);
+
+  function openAdd() {
+    setEditingCatalog(null);
+    setPanelOpen(true);
+  }
+
+  function openEdit(catalog: CatalogResponse) {
+    setEditingCatalog(catalog);
+    setPanelOpen(true);
+  }
 
   async function confirmRemove() {
     if (!catalogToRemove) return;
@@ -61,7 +73,7 @@ export function Catalogs() {
             />
             Refresh
           </Button>
-          <Button variant="secondary" onClick={() => setPanelOpen(true)}>
+          <Button variant="secondary" onClick={openAdd}>
             <PlusIcon className="h-3.5 w-3.5" strokeWidth={2} />
             Add catalog
           </Button>
@@ -90,7 +102,7 @@ export function Catalogs() {
               Add a catalog to start talking to your lakehouse.
             </p>
             <div className="mt-5 flex justify-center">
-              <Button variant="primary" onClick={() => setPanelOpen(true)}>
+              <Button variant="primary" onClick={openAdd}>
                 <PlusIcon className="h-3.5 w-3.5" strokeWidth={2} />
                 Add catalog
               </Button>
@@ -113,6 +125,7 @@ export function Catalogs() {
                       key={catalog.name}
                       catalog={catalog}
                       removing={catalog.name === removingName}
+                      onEdit={() => openEdit(catalog)}
                       onRemove={() => {
                         setRemoveError(null);
                         setCatalogToRemove(catalog.name);
@@ -126,7 +139,11 @@ export function Catalogs() {
         )}
       </div>
 
-      <AddCatalogPanel open={panelOpen} onClose={() => setPanelOpen(false)} />
+      <CatalogPanel
+        open={panelOpen}
+        catalog={editingCatalog}
+        onClose={() => setPanelOpen(false)}
+      />
       <ConfirmDialog
         open={catalogToRemove !== null}
         title="Delete catalog?"

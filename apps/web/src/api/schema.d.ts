@@ -99,10 +99,28 @@ export interface paths {
         };
         /** Get Catalog */
         get: operations["get_catalog_v1_catalogs__name__get"];
-        put?: never;
+        /** Update Catalog */
+        put: operations["update_catalog_v1_catalogs__name__put"];
         post?: never;
         /** Delete Catalog */
         delete: operations["delete_catalog_v1_catalogs__name__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/catalogs/{name}/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Catalog Settings */
+        get: operations["get_catalog_settings_v1_catalogs__name__settings_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -203,6 +221,59 @@ export interface components {
             catalog_type?: string | null;
             /** Warehouse */
             warehouse?: string | null;
+        };
+        /**
+         * CatalogSettingsResponse
+         * @description Editable catalog configuration without stored secret values.
+         */
+        CatalogSettingsResponse: {
+            /** Name */
+            name: string;
+            /** Connected */
+            connected: boolean;
+            /** Lakehouse */
+            lakehouse: string;
+            /** Catalog Type */
+            catalog_type: string;
+            /** Warehouse */
+            warehouse: string;
+            /** Region */
+            region?: string | null;
+            /** Endpoint */
+            endpoint?: string | null;
+            /** Glue Catalog Id */
+            glue_catalog_id?: string | null;
+            /** Glue Endpoint */
+            glue_endpoint?: string | null;
+            /** Glue Region */
+            glue_region?: string | null;
+            /** Rest Catalog Url */
+            rest_catalog_url?: string | null;
+            /** Oauth2 Uri */
+            oauth2_uri?: string | null;
+            /** Scope */
+            scope?: string | null;
+            /** Rest Signing Name */
+            rest_signing_name?: string | null;
+            /** Rest Signing Region */
+            rest_signing_region?: string | null;
+            /**
+             * Rest Signing V 4
+             * @default false
+             */
+            rest_signing_v_4?: boolean;
+            /** Database Type */
+            database_type?: string | null;
+            /** Host */
+            host?: string | null;
+            /** Port */
+            port?: number | null;
+            /** Username */
+            username?: string | null;
+            /** Database */
+            database?: string | null;
+            /** Configured Secrets */
+            configured_secrets: string[];
         };
         /**
          * CreateSessionRequest
@@ -568,6 +639,7 @@ export interface components {
 }
 export type AgentTurnInfo = components['schemas']['AgentTurnInfo'];
 export type CatalogResponse = components['schemas']['CatalogResponse'];
+export type CatalogSettingsResponse = components['schemas']['CatalogSettingsResponse'];
 export type CreateSessionRequest = components['schemas']['CreateSessionRequest'];
 export type CreateSessionResponse = components['schemas']['CreateSessionResponse'];
 export type ErrorBody = components['schemas']['ErrorBody'];
@@ -1326,6 +1398,131 @@ export interface operations {
             };
         };
     };
+    update_catalog_v1_catalogs__name__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GlueCatalogSpec"] | components["schemas"]["RestCatalogSpec"] | components["schemas"]["SqlCatalogSpec"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CatalogResponse"];
+                };
+            };
+            /** @description Service error. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Service error. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Service error. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Service error. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Service error. */
+            405: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Service error. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Service error. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Service error. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Service error. */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Service error. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Service error. */
+            504: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     delete_catalog_v1_catalogs__name__delete: {
         parameters: {
             query?: never;
@@ -1343,6 +1540,127 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Service error. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Service error. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Service error. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Service error. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Service error. */
+            405: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Service error. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Service error. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Service error. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Service error. */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Service error. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Service error. */
+            504: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    get_catalog_settings_v1_catalogs__name__settings_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CatalogSettingsResponse"];
+                };
             };
             /** @description Service error. */
             400: {

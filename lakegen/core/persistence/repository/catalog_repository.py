@@ -3,22 +3,12 @@ from collections.abc import Mapping
 from psycopg.errors import UniqueViolation
 from psycopg.types.json import Jsonb
 
+from lakegen.core.catalog.model import CATALOG_SECRET_FIELDS
 from lakegen.core.error.base import BaseError
 from lakegen.core.error.code import ErrorCode
 from lakegen.core.persistence.repository.base import Repository
 
 _IDENTITY_FIELDS = frozenset({"name", "lakehouse", "catalog_type"})
-_SENSITIVE_FIELDS = frozenset(
-    {
-        "access_key",
-        "credential",
-        "glue_access_key",
-        "glue_secret_key",
-        "password",
-        "secret_key",
-        "token",
-    }
-)
 _STORED_COLUMNS = "name, lakehouse, catalog_type, config, credentials"
 _METADATA_COLUMNS = "name, lakehouse, catalog_type, config"
 
@@ -125,10 +115,10 @@ class CatalogRepository(Repository):
         config = {
             key: value
             for key, value in payload.items()
-            if key not in _IDENTITY_FIELDS and key not in _SENSITIVE_FIELDS
+            if key not in _IDENTITY_FIELDS and key not in CATALOG_SECRET_FIELDS
         }
         credentials = {
-            key: value for key, value in payload.items() if key in _SENSITIVE_FIELDS
+            key: value for key, value in payload.items() if key in CATALOG_SECRET_FIELDS
         }
         return {
             "name": self._required_string(payload, "name"),

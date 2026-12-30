@@ -212,6 +212,77 @@ def test_update_missing_catalog_does_not_open_connection(
     repository.update.assert_not_called()
 
 
+def test_update_preserves_missing_secrets_when_requested(
+    service,
+    repository,
+    catalog,
+) -> None:
+    repository.exists.return_value = True
+    repository.get.return_value = {
+        **_rest_spec().model_dump(exclude_none=True),
+        "token": "stored-token",
+    }
+    updated = _rest_spec().model_copy(update={"warehouse": "s3://new"})
+
+    service.update(updated, preserve_missing_secrets=True)
+
+    stored = repository.update.call_args.args[0]
+    assert stored["warehouse"] == "s3://new"
+    assert stored["token"] == "stored-token"
+
+
+def test_update_preserves_blank_secrets_when_requested(
+    service,
+    repository,
+    catalog,
+) -> None:
+    repository.exists.return_value = True
+    repository.get.return_value = {
+        **_rest_spec().model_dump(exclude_none=True),
+        "token": "stored-token",
+    }
+    updated = _rest_spec().model_copy(update={"token": "   "})
+
+    service.update(updated, preserve_missing_secrets=True)
+
+    stored = repository.update.call_args.args[0]
+    assert stored["token"] == "stored-token"
+
+
+def test_update_with_explicit_secret_replaces_stored_secret(
+    service,
+    repository,
+    catalog,
+) -> None:
+    repository.exists.return_value = True
+    repository.get.return_value = {
+        **_rest_spec().model_dump(exclude_none=True),
+        "token": "stored-token",
+    }
+    rotated = _rest_spec().model_copy(update={"token": "rotated-token"})
+
+    service.update(rotated, preserve_missing_secrets=True)
+
+    assert repository.update.call_args.args[0]["token"] == "rotated-token"
+
+
+def test_get_settings_omits_secrets_and_reports_configured_ones(
+    service,
+    repository,
+) -> None:
+    repository.get.return_value = {
+        **_rest_spec().model_dump(exclude_none=True),
+        "token": "secret-token",
+    }
+
+    settings = service.get_settings("prod")
+
+    assert settings.values["rest_catalog_url"] == "http://catalog.example"
+    assert "token" not in settings.values
+    assert settings.configured_secrets == ("token",)
+    assert settings.connected is False
+
+
 def test_get_connection_rebuilds_from_repository(
     service,
     repository,

@@ -20,7 +20,7 @@ from lakegen.api.errors import code_for_http_status, error_body_for_code
 from lakegen.api.routes import chat as chat_routes
 from lakegen.api.run.runner import AgentEvent, AgentEventType, TurnResult
 from lakegen.api.schema import TurnRequest
-from lakegen.core.catalog.service import CatalogInfo
+from lakegen.core.catalog.service import CatalogInfo, CatalogSettings
 from lakegen.core.error.base import BaseError
 from lakegen.core.error.code import ErrorCode
 from lakegen.logging_config import configure_logging
@@ -54,6 +54,24 @@ def catalogs() -> MagicMock:
         lakehouse=spec.lakehouse,
         catalog_type=spec.catalog_type,
         warehouse=spec.warehouse,
+    )
+    svc.update.side_effect = lambda spec, **_kwargs: CatalogInfo(
+        name=spec.name,
+        connected=True,
+        lakehouse=spec.lakehouse,
+        catalog_type=spec.catalog_type,
+        warehouse=spec.warehouse,
+    )
+    svc.get_settings.return_value = CatalogSettings(
+        connected=True,
+        values={
+            "name": "prod",
+            "lakehouse": "iceberg",
+            "catalog_type": "rest",
+            "warehouse": "s3://wh",
+            "rest_catalog_url": "https://catalog.example",
+        },
+        configured_secrets=("token",),
     )
     return svc
 
@@ -161,6 +179,52 @@ def test_add_catalog(client: TestClient, catalogs: MagicMock) -> None:
     assert res.status_code == 201
     assert res.json()["name"] == "dev"
     catalogs.add.assert_called_once()
+
+
+def test_get_catalog_settings_omits_secret_values(
+    client: TestClient,
+    catalogs: MagicMock,
+) -> None:
+    res = client.get("/v1/catalogs/prod/settings")
+    assert res.status_code == 200
+    body = res.json()
+    assert body["rest_catalog_url"] == "https://catalog.example"
+    assert body["configured_secrets"] == ["token"]
+    assert "token" not in body
+    catalogs.get_settings.assert_called_once_with("prod")
+
+
+def test_update_catalog(client: TestClient, catalogs: MagicMock) -> None:
+    body = {
+        "lakehouse": "iceberg",
+        "catalog_type": "rest",
+        "name": "prod",
+        "warehouse": "s3://new",
+        "rest_catalog_url": "http://catalog.example",
+    }
+    res = client.put("/v1/catalogs/prod", json=body)
+    assert res.status_code == 200
+    assert res.json()["warehouse"] == "s3://new"
+    catalogs.update.assert_called_once()
+    assert catalogs.update.call_args.kwargs == {"preserve_missing_secrets": True}
+    assert catalogs.update.call_args.args[0].name == "prod"
+
+
+def test_update_catalog_rejects_name_mismatch(
+    client: TestClient,
+    catalogs: MagicMock,
+) -> None:
+    body = {
+        "lakehouse": "iceberg",
+        "catalog_type": "rest",
+        "name": "other",
+        "warehouse": "s3://new",
+        "rest_catalog_url": "http://catalog.example",
+    }
+    res = client.put("/v1/catalogs/prod", json=body)
+    assert res.status_code == 400
+    assert res.json()["code"] == "INVALID_ARGUMENT"
+    catalogs.update.assert_not_called()
 
 
 def test_add_catalog_invalid(client: TestClient) -> None:

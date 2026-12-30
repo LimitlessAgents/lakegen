@@ -14,6 +14,7 @@ interface FieldProps {
   error?: string;
   autoComplete?: string;
   autoFocus?: boolean;
+  readOnly?: boolean;
   className?: string;
 }
 
@@ -30,6 +31,7 @@ export function Field({
   error,
   autoComplete,
   autoFocus = false,
+  readOnly = false,
   className = '',
 }: FieldProps) {
   const id = useId();
@@ -52,7 +54,9 @@ export function Field({
           placeholder={placeholder}
           onChange={(event) => onChange(event.target.value)}
           required={required}
+          readOnly={readOnly}
           aria-required={required || undefined}
+          aria-readonly={readOnly || undefined}
           aria-invalid={Boolean(error) || undefined}
           aria-describedby={[hint && hintId, error && errorId].filter(Boolean).join(' ') || undefined}
           autoComplete={autoComplete ?? (secret ? 'off' : undefined)}
@@ -61,7 +65,9 @@ export function Field({
           spellCheck={!(mono || secret)}
           className={`h-8 w-full rounded-md border bg-panel px-2.5 text-sm text-ink outline-none transition-colors duration-150 placeholder:text-ink-faint hover:border-line-strong focus:border-accent ${
             error ? 'border-err' : 'border-line'
-          } ${mono || secret ? 'font-mono' : ''} ${secret ? 'pr-9' : ''}`}
+          } ${readOnly ? 'cursor-not-allowed bg-canvas text-ink-muted focus:border-line' : ''} ${
+            mono || secret ? 'font-mono' : ''
+          } ${secret ? 'pr-9' : ''}`}
         />
         {secret && (
           <button

@@ -8,6 +8,18 @@ from typing import Annotated, Any, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, model_validator
 
+CATALOG_SECRET_FIELDS = frozenset(
+    {
+        "access_key",
+        "credential",
+        "glue_access_key",
+        "glue_secret_key",
+        "password",
+        "secret_key",
+        "token",
+    }
+)
+
 
 class BaseCatalogSpec(BaseModel):
     """Shared fields for every Iceberg catalog connection."""

@@ -17,6 +17,7 @@ import {
   listSessions,
   listSessionTurns,
   renameSession as renameSessionRequest,
+  updateCatalog as updateCatalogRequest,
 } from '../api/client';
 import { runTurn } from '../api/sse';
 import { readLocal, removeLocal, writeLocal } from '../lib/storage';
@@ -55,6 +56,11 @@ interface LakeGenValue {
   catalogsRefreshing: boolean;
   refreshCatalogs: () => Promise<CatalogResponse[] | null>;
   addCatalog: (body: CatalogCreateRequest, signal?: AbortSignal) => Promise<void>;
+  updateCatalog: (
+    name: string,
+    body: CatalogCreateRequest,
+    signal?: AbortSignal,
+  ) => Promise<void>;
   removeCatalog: (name: string) => Promise<void>;
   activeCatalogName: string | null;
   setActiveCatalogName: (name: string) => void;
@@ -789,6 +795,23 @@ export function LakeGenProvider({ children }: { children: React.ReactNode }) {
     if (!activeCatalogNameRef.current && next.length === 1) updateActiveCatalog(created.name);
   }, [updateActiveCatalog]);
 
+  const updateCatalog = useCallback(
+    async (name: string, body: CatalogCreateRequest, signal?: AbortSignal) => {
+      const updated = await updateCatalogRequest(name, body, signal);
+      const existing = catalogsRef.current.some(
+        (catalog) => catalog.name === updated.name,
+      );
+      const next = existing
+        ? catalogsRef.current.map((catalog) =>
+            catalog.name === updated.name ? updated : catalog,
+          )
+        : [...catalogsRef.current, updated];
+      catalogsRef.current = next;
+      setCatalogs(next);
+    },
+    [],
+  );
+
   const removeCatalog = useCallback(async (name: string) => {
     await deleteCatalogRequest(name);
     const next = catalogsRef.current.filter((catalog) => catalog.name !== name);
@@ -1071,6 +1094,7 @@ export function LakeGenProvider({ children }: { children: React.ReactNode }) {
     catalogsRefreshing,
     refreshCatalogs,
     addCatalog,
+    updateCatalog,
     removeCatalog,
     activeCatalogName,
     setActiveCatalogName,
