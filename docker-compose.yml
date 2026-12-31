@@ -19,7 +19,7 @@ services:
       retries: 10
 
   api:
-    image: ${LAKEGEN_API_IMAGE:-limitlessagents/lakegen-api:latest}
+    image: ${LAKEGEN_API_IMAGE:-lakegen/lakegen-api:latest}
     restart: unless-stopped
     environment:
       # Inference
@@ -86,7 +86,7 @@ services:
       start_period: 15s
 
   web:
-    image: ${LAKEGEN_WEB_IMAGE:-limitlessagents/lakegen-web:latest}
+    image: ${LAKEGEN_WEB_IMAGE:-lakegen/lakegen-web:latest}
     restart: unless-stopped
     environment:
       API_UPSTREAM: ${API_UPSTREAM:-http://api:7310}
