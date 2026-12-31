@@ -59,7 +59,7 @@ start_postgres() {
     docker start "$CONTAINER_NAME" >/dev/null
   else
     echo "Creating PostgreSQL container '$CONTAINER_NAME'..."
-    docker run --name "$CONTAINER_NAME" -d -p "${PG_PORT}:5432" \
+    docker run --name "$CONTAINER_NAME" -d -p "127.0.0.1:${PG_PORT}:5432" \
       -e "POSTGRES_USER=${PG_USER}" \
       -e "POSTGRES_PASSWORD=${PG_PASSWORD}" \
       -e "POSTGRES_DB=${PG_DB}" \
