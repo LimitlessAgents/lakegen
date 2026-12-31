@@ -147,6 +147,17 @@ only when the API runs outside Docker Compose, such as local development:
 `LAKEGEN_DATABASE_USER`, and `LAKEGEN_DATABASE_PASSWORD`. The API fails at
 startup if one of these fields is missing.
 
+**Catalog credentials**
+
+| Variable | Default | Description |
+|---|---|---|
+| `AWS_ACCESS_KEY_ID` | — | AWS access key ID read by the AWS SDK for Glue and S3 catalogs. |
+| `AWS_SECRET_ACCESS_KEY` | — | AWS secret access key read by the AWS SDK. |
+| `AWS_SESSION_TOKEN` | — | AWS session token for temporary credentials. |
+| `AWS_DEFAULT_REGION` | — | Default AWS region read by the AWS SDK. |
+| `AWS_REGION` | — | AWS region read by the AWS SDK. |
+| `AWS_ENDPOINT_URL` | — | Custom AWS endpoint URL, such as a local S3 or Glue service. |
+
 **Auth and HTTP**
 
 | Variable | Default | Description |
