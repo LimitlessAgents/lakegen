@@ -21,25 +21,42 @@ services:
   api:
     image: ${LAKEGEN_API_IMAGE:-limitlessagents/lakegen-api:latest}
     restart: unless-stopped
-    env_file:
-      - path: .env
-        required: false
     environment:
+      # Inference
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       OPENAI_BASE_URL: ${OPENAI_BASE_URL:-}
       OPENAI_MODEL: ${OPENAI_MODEL:-gpt-4o-mini}
       COMPRESSION_MODEL: ${COMPRESSION_MODEL:-}
+
+      # Persistence
       LAKEGEN_DATABASE_HOST: postgres
       LAKEGEN_DATABASE_PORT: "5432"
       LAKEGEN_DATABASE_NAME: ${POSTGRES_DB:-lakegen}
       LAKEGEN_DATABASE_USER: ${POSTGRES_USER:-lakegen}
       LAKEGEN_DATABASE_PASSWORD: ${POSTGRES_PASSWORD:-lakegen}
+      LAKEGEN_DATABASE_POOL_MIN_SIZE: ${LAKEGEN_DATABASE_POOL_MIN_SIZE:-1}
+      LAKEGEN_DATABASE_POOL_MAX_SIZE: ${LAKEGEN_DATABASE_POOL_MAX_SIZE:-10}
+      LAKEGEN_DATABASE_POOL_TIMEOUT: ${LAKEGEN_DATABASE_POOL_TIMEOUT:-30}
+
+      # Auth and HTTP
       LAKEGEN_AUTH_USERNAME: ${LAKEGEN_AUTH_USERNAME:-admin}
       LAKEGEN_AUTH_PASSWORD: ${LAKEGEN_AUTH_PASSWORD:-password}
       LAKEGEN_AUTH_SECRET: ${LAKEGEN_AUTH_SECRET:-dev-insecure-secret-change-me}
       LAKEGEN_AUTH_COOKIE_SECURE: ${LAKEGEN_AUTH_COOKIE_SECURE:-false}
       # Only nginx on this network may send client address headers.
       LAKEGEN_TRUSTED_PROXIES: ${LAKEGEN_TRUSTED_PROXIES:-${LAKEGEN_DOCKER_SUBNET:-172.28.0.0/16}}
+      LAKEGEN_CORS_ORIGINS: ${LAKEGEN_CORS_ORIGINS:-http://localhost:3000,http://localhost:5173}
+      LAKEGEN_MAX_IN_FLIGHT_TURNS: ${LAKEGEN_MAX_IN_FLIGHT_TURNS:-8}
+
+      # Session and context
+      LAKEGEN_SESSION_CACHE_SIZE: ${LAKEGEN_SESSION_CACHE_SIZE:-32}
+      LAKEGEN_CONTEXT_WINDOW: ${LAKEGEN_CONTEXT_WINDOW:-128000}
+      LAKEGEN_CONTEXT_RESERVE_RATIO: ${LAKEGEN_CONTEXT_RESERVE_RATIO:-0.10}
+
+      # Logging
+      LAKEGEN_LOG_LEVEL: ${LAKEGEN_LOG_LEVEL:-INFO}
+
+      # Demo catalog
       # Seed a demo catalog with sample tables. Set false to disable.
       LAKEGEN_SEED_DEMO: ${LAKEGEN_SEED_DEMO:-true}
       LAKEGEN_DEMO_DATA_DIR: ${LAKEGEN_DEMO_DATA_DIR:-/data/lakegen}

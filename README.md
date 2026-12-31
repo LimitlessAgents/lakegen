@@ -118,34 +118,77 @@ Still stuck? [Open an issue](https://github.com/LimitlessAgents/lakegen/issues/n
 <br />
 
 Set these variables the same way as `OPENAI_API_KEY`, before you run the start
-command. Docker Compose uses its own defaults when a variable is empty.
+command. You can also put them in a `.env` file in the folder where you run the
+command. Docker Compose reads that file to fill the values. Docker Compose uses
+its own defaults when a variable is empty.
+
+**Inference**
 
 | Variable | Default | Description |
 |---|---|---|
 | `OPENAI_MODEL` | `gpt-4o-mini` | Default model. |
 | `OPENAI_BASE_URL` | — | Custom OpenAI-compatible endpoint, such as OpenRouter, a proxy, or a self-hosted model server. |
 | `COMPRESSION_MODEL` | Session model | Model used for context compression. |
-| `LAKEGEN_AUTH_USERNAME` | `admin` | Sign-in username. |
-| `LAKEGEN_AUTH_PASSWORD` | `password` | Sign-in password. |
-| `LAKEGEN_AUTH_SECRET` | `dev-insecure-secret-change-me` | Random secret that signs the session cookie. Change it before you expose LakeGen to others. |
-| `LAKEGEN_AUTH_COOKIE_SECURE` | `false` | Set `true` when the site is served over HTTPS. |
-| `LAKEGEN_WEB_PORT` | `8000` | Host port for the web app. |
-| `LAKEGEN_WEB_BIND` | `127.0.0.1` | Host address for the web app. Set `0.0.0.0` to accept connections from other machines. |
-| `LAKEGEN_DOCKER_SUBNET` | `172.28.0.0/16` | Subnet for the Docker network. |
-| `LAKEGEN_TRUSTED_PROXIES` | `LAKEGEN_DOCKER_SUBNET` | Comma-separated IPs or CIDR ranges of reverse proxies that may send client address headers. Empty means trust no proxy. When you set both variables, include the nginx address in `LAKEGEN_TRUSTED_PROXIES`. |
+
+**Persistence**
+
+| Variable | Default | Description |
+|---|---|---|
 | `POSTGRES_USER` | `lakegen` | PostgreSQL user name. |
 | `POSTGRES_PASSWORD` | `lakegen` | PostgreSQL password. Special characters are supported. |
 | `POSTGRES_DB` | `lakegen` | PostgreSQL database name. |
-| `LAKEGEN_SEED_DEMO` | `true` | Seed a demo catalog with sample tables. |
-| `LAKEGEN_DEMO_DATA_DIR` | `/data/lakegen` | Demo data folder inside the API container. |
-| `LAKEGEN_API_IMAGE` | `limitlessagents/lakegen-api:latest` | API image. |
-| `LAKEGEN_WEB_IMAGE` | `limitlessagents/lakegen-web:latest` | Web image. |
+| `LAKEGEN_DATABASE_POOL_MIN_SIZE` | `1` | Minimum number of PostgreSQL connections per API worker. |
+| `LAKEGEN_DATABASE_POOL_MAX_SIZE` | `10` | Maximum number of PostgreSQL connections per API worker. |
+| `LAKEGEN_DATABASE_POOL_TIMEOUT` | `30` | Seconds to wait for a free database connection. |
 
 Docker Compose fills the PostgreSQL connection fields for the API. Set these
 only when the API runs outside Docker Compose, such as local development:
 `LAKEGEN_DATABASE_HOST`, `LAKEGEN_DATABASE_PORT`, `LAKEGEN_DATABASE_NAME`,
 `LAKEGEN_DATABASE_USER`, and `LAKEGEN_DATABASE_PASSWORD`. The API fails at
 startup if one of these fields is missing.
+
+**Auth and HTTP**
+
+| Variable | Default | Description |
+|---|---|---|
+| `LAKEGEN_AUTH_USERNAME` | `admin` | Sign-in username. |
+| `LAKEGEN_AUTH_PASSWORD` | `password` | Sign-in password. |
+| `LAKEGEN_AUTH_SECRET` | `dev-insecure-secret-change-me` | Random secret that signs the session cookie. Change it before you expose LakeGen to others. |
+| `LAKEGEN_AUTH_COOKIE_SECURE` | `false` | Set `true` when the site is served over HTTPS. |
+| `LAKEGEN_TRUSTED_PROXIES` | `LAKEGEN_DOCKER_SUBNET` | Comma-separated IPs or CIDR ranges of reverse proxies that may send client address headers. Empty means trust no proxy. When you set both variables, include the nginx address in `LAKEGEN_TRUSTED_PROXIES`. |
+| `LAKEGEN_CORS_ORIGINS` | `http://localhost:3000,http://localhost:5173` | Comma-separated browser origins allowed to call the API directly. |
+| `LAKEGEN_MAX_IN_FLIGHT_TURNS` | `8` | Maximum number of agent turns that run at the same time. |
+
+**Session and context**
+
+| Variable | Default | Description |
+|---|---|---|
+| `LAKEGEN_SESSION_CACHE_SIZE` | `32` | Number of sessions kept in memory per API worker. |
+| `LAKEGEN_CONTEXT_WINDOW` | `128000` | Model context window, in tokens. |
+| `LAKEGEN_CONTEXT_RESERVE_RATIO` | `0.10` | Part of the context window kept free for the reply. |
+
+**Logging**
+
+| Variable | Default | Description |
+|---|---|---|
+| `LAKEGEN_LOG_LEVEL` | `INFO` | API log level: `DEBUG`, `INFO`, `WARNING`, or `ERROR`. |
+
+**Demo catalog**
+
+| Variable | Default | Description |
+|---|---|---|
+| `LAKEGEN_SEED_DEMO` | `true` | Seed a demo catalog with sample tables. |
+| `LAKEGEN_DEMO_DATA_DIR` | `/data/lakegen` | Demo data folder inside the API container. |
+
+**Docker and Compose**
+
+| Variable | Default | Description |
+|---|---|---|
+| `LAKEGEN_DOCKER_SUBNET` | `172.28.0.0/16` | Subnet for the Docker network. |
+| `LAKEGEN_WEB_PORT` | `8000` | Host port for the web app. |
+| `LAKEGEN_WEB_BIND` | `127.0.0.1` | Host address for the web app. Set `0.0.0.0` to accept connections from other machines. |
+| `LAKEGEN_API_IMAGE` | `limitlessagents/lakegen-api:latest` | API image. |
+| `LAKEGEN_WEB_IMAGE` | `limitlessagents/lakegen-web:latest` | Web image. |
 
 </details>
 
