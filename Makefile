@@ -14,11 +14,8 @@ backend: ## Start the API locally with hot reload
 frontend: ## Start the web app locally with hot reload
 	cd apps/web && npm run dev
 
-dev: migrate ## Start API and web locally with hot reload
-	@$(MAKE) backend & backend=$$!; \
-	$(MAKE) frontend & frontend=$$!; \
-	trap 'pkill -TERM -P $$backend 2>/dev/null; pkill -TERM -P $$frontend 2>/dev/null; kill $$backend $$frontend 2>/dev/null' EXIT INT TERM; \
-	wait
+dev: ## Start PostgreSQL (unless ARGS="--no-postgres"), migrate, and start API and web locally
+	@./scripts/dev.sh $(ARGS)
 
 test: ## Run unit tests
 	uv run pytest
