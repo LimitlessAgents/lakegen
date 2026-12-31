@@ -13,6 +13,8 @@ import os
 from datetime import date
 from pathlib import Path
 
+import psycopg
+
 from lakegen.core.catalog.model import SqlCatalogSpec
 from lakegen.core.catalog.service import CatalogService, catalog_service
 from lakegen.core.error.base import BaseError
@@ -43,18 +45,27 @@ def seed_demo_catalog(service: CatalogService | None = None) -> bool:
     """
     if not seed_demo_enabled():
         return False
-    if not persistence.configured:
+    url = persistence.url
+    if not url:
         return False
 
     catalogs = service or catalog_service
-    with persistence.transaction() as connection:
-        connection.execute(
-            "SELECT pg_advisory_xact_lock(%s)",
+    # Hold the advisory lock on a dedicated session connection so the seed's
+    # catalog queries use the pool without borrowing a second connection.
+    with psycopg.connect(url, autocommit=True) as lock_connection:
+        lock_connection.execute(
+            "SELECT pg_advisory_lock(%s)",
             (_SEED_LOCK_KEY,),
         )
-        if catalogs.exists(DEMO_CATALOG_NAME):
-            return False
-        return _seed(catalogs)
+        try:
+            if catalogs.exists(DEMO_CATALOG_NAME):
+                return False
+            return _seed(catalogs)
+        finally:
+            lock_connection.execute(
+                "SELECT pg_advisory_unlock(%s)",
+                (_SEED_LOCK_KEY,),
+            )
 
 
 def _seed(catalogs: CatalogService) -> bool:
@@ -103,15 +114,14 @@ def _create_demo_tables(spec: SqlCatalogSpec) -> None:
     for table_name, arrow_table in tables.items():
         identifier = f"{_NAMESPACE}.{table_name}"
         try:
-            catalog.load_table(identifier)
-            continue
+            table = catalog.load_table(identifier)
         except NoSuchTableError:
-            pass
-        try:
-            table = catalog.create_table(identifier, schema=arrow_table.schema)
-        except TableAlreadyExistsError:
-            continue
-        table.append(arrow_table)
+            try:
+                table = catalog.create_table(identifier, schema=arrow_table.schema)
+            except TableAlreadyExistsError:
+                table = catalog.load_table(identifier)
+        if table.scan().count() == 0:
+            table.append(arrow_table)
 
 
 def _sample_tables(pa):

@@ -106,11 +106,19 @@ Login uses one shared account. Docker Compose supplies local defaults
 | `LAKEGEN_AUTH_PASSWORD` | Yes | Sign-in password. |
 | `LAKEGEN_AUTH_SECRET` | Yes | Random secret that signs the session cookie. |
 | `LAKEGEN_AUTH_COOKIE_SECURE` | No | Set `true` when the site is served over HTTPS. Defaults to `false`. |
-| `LAKEGEN_TRUSTED_PROXIES` | No | Comma-separated IPs or CIDR ranges of reverse proxies whose `X-Real-IP` / `X-Forwarded-For` headers are trusted for login throttling. Empty means trust no proxy. Docker Compose sets `172.28.0.0/16` for its nginx container. |
+| `LAKEGEN_TRUSTED_PROXIES` | No | Comma-separated IPs or CIDR ranges of reverse proxies whose `X-Real-IP` / `X-Forwarded-For` headers are trusted for login throttling. Empty means trust no proxy. Docker Compose defaults to `LAKEGEN_DOCKER_SUBNET` (default `172.28.0.0/16`) for its nginx container. If you set `LAKEGEN_DOCKER_SUBNET` and also set `LAKEGEN_TRUSTED_PROXIES`, include the nginx address in `LAKEGEN_TRUSTED_PROXIES`. |
 
-The API also requires `LAKEGEN_DATABASE_URL`. It fails at startup if the
-database is not configured or cannot be reached. Docker Compose sets it for
-the `api` service.
+The API also requires these PostgreSQL connection fields. It fails at startup
+if a field is missing or the database cannot be reached. Docker Compose sets
+them for the `api` service from the `POSTGRES_*` values.
+
+| Variable | Required | Description |
+|---|---|---|
+| `LAKEGEN_DATABASE_HOST` | Yes | PostgreSQL host. Docker Compose uses `postgres`. |
+| `LAKEGEN_DATABASE_PORT` | Yes | PostgreSQL port. |
+| `LAKEGEN_DATABASE_NAME` | Yes | PostgreSQL database name. |
+| `LAKEGEN_DATABASE_USER` | Yes | PostgreSQL user name. |
+| `LAKEGEN_DATABASE_PASSWORD` | Yes | PostgreSQL password. Special characters are supported. |
 
 **3. Start LakeGen**
 
@@ -186,8 +194,9 @@ Read [CONTRIBUTING.md](https://github.com/LimitlessAgents/lakegen/blob/main/CONT
 **Requirements:** Python 3.13+, [uv](https://docs.astral.sh/uv/), Node.js, npm,
 PostgreSQL, and an inference API key.
 
-1. Copy `.env.example` to `.env` and set `OPENAI_API_KEY` and `LAKEGEN_DATABASE_URL`.
-   `.env.example` includes local login values (`admin` / `password`).
+1. Copy `.env.example` to `.env` and set `OPENAI_API_KEY`. The copied file
+   includes local login and database values (`admin` / `password`, and
+   `LAKEGEN_DATABASE_*` for a local PostgreSQL instance).
 2. Apply migrations and start the API from the repository root:
 
    ```bash

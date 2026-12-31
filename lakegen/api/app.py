@@ -16,6 +16,7 @@ from lakegen.api.routes import auth, catalogs, chat, health, sessions
 from lakegen.api.run.runner import AgentRunner
 from lakegen.core.catalog.service import CatalogService
 from lakegen.core.persistence import persistence
+from lakegen.core.persistence.postgres import DATABASE_CONFIGURATION_ERROR
 from lakegen.helper import phoenix as tracing
 from lakegen.logging_config import configure_logging
 
@@ -58,9 +59,7 @@ def create_app(
     load_dotenv()
     configure_logging()
     if agent_runner is None and not persistence.configured:
-        raise RuntimeError(
-            "PostgreSQL persistence is not configured; set LAKEGEN_DATABASE_URL."
-        )
+        raise RuntimeError(DATABASE_CONFIGURATION_ERROR)
     state = build_app_state(
         authenticator=authenticator,
         agent_runner=agent_runner,

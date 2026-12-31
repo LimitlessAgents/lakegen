@@ -462,8 +462,8 @@ def test_default_app_requires_database(monkeypatch) -> None:
     monkeypatch.setenv("LAKEGEN_AUTH_USERNAME", "admin")
     monkeypatch.setenv("LAKEGEN_AUTH_PASSWORD", "password")
     monkeypatch.setenv("LAKEGEN_AUTH_SECRET", "s3cret")
-    monkeypatch.setenv("LAKEGEN_DATABASE_URL", "")
-    with pytest.raises(RuntimeError, match="LAKEGEN_DATABASE_URL"):
+    monkeypatch.setenv("LAKEGEN_DATABASE_HOST", "")
+    with pytest.raises(RuntimeError, match="LAKEGEN_DATABASE_HOST"):
         create_app(cors_origins=[])
 
 
