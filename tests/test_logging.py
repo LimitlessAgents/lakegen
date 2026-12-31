@@ -236,7 +236,13 @@ def test_save_failure_logs_once_at_turn_boundary_through_real_runner(
 
     router = _SuccessfulRouter()
     repository = AgentTurnRepository(
-        PostgresPersistence("postgresql://localhost/lakegen")
+        PostgresPersistence(
+            host="localhost",
+            port=5432,
+            database="lakegen",
+            user="lakegen",
+            password="lakegen",
+        )
     )
     client, session_id = _real_runner_client(
         router,
@@ -274,7 +280,13 @@ def test_crashed_turn_save_failure_keeps_original_error_in_log_chain(
             raise provider_error
 
     repository = AgentTurnRepository(
-        PostgresPersistence("postgresql://localhost/lakegen")
+        PostgresPersistence(
+            host="localhost",
+            port=5432,
+            database="lakegen",
+            user="lakegen",
+            password="lakegen",
+        )
     )
     client, session_id = _real_runner_client(
         _CrashingRouter(),
@@ -310,7 +322,13 @@ def test_catalog_db_failure_returns_safe_500_without_app_log(
     )
     service = CatalogService(
         repository=CatalogRepository(
-            PostgresPersistence("postgresql://localhost/lakegen")
+            PostgresPersistence(
+                host="localhost",
+                port=5432,
+                database="lakegen",
+                user="lakegen",
+                password="lakegen",
+            )
         )
     )
     client = TestClient(
@@ -419,8 +437,12 @@ def test_configure_logging_is_idempotent_and_reads_level_env(
 
 
 def test_startup_logs_configuration_without_dsn(monkeypatch, caplog) -> None:
-    secret_dsn = "postgresql://lakegen:supersecret@db.internal:5432/lakegen"
-    monkeypatch.setenv("LAKEGEN_DATABASE_URL", secret_dsn)
+    secret_password = "supersecret"
+    monkeypatch.setenv("LAKEGEN_DATABASE_HOST", "db.internal")
+    monkeypatch.setenv("LAKEGEN_DATABASE_PORT", "5432")
+    monkeypatch.setenv("LAKEGEN_DATABASE_NAME", "lakegen")
+    monkeypatch.setenv("LAKEGEN_DATABASE_USER", "lakegen")
+    monkeypatch.setenv("LAKEGEN_DATABASE_PASSWORD", secret_password)
     monkeypatch.setenv("PHOENIX_COLLECTOR_ENDPOINT", "http://phoenix.test")
     monkeypatch.setenv("LAKEGEN_TRACING", "1")
     caplog.set_level(logging.INFO, logger="lakegen.api.app")
@@ -439,12 +461,11 @@ def test_startup_logs_configuration_without_dsn(monkeypatch, caplog) -> None:
     message = records[0].getMessage()
     assert "persistence configured: yes" in message
     assert "tracing: enabled" in message
-    assert secret_dsn not in caplog.text
-    assert "supersecret" not in caplog.text
+    assert secret_password not in caplog.text
 
 
 def test_startup_logs_disabled_features(monkeypatch, caplog) -> None:
-    monkeypatch.setenv("LAKEGEN_DATABASE_URL", "")
+    monkeypatch.setenv("LAKEGEN_DATABASE_HOST", "")
     monkeypatch.setenv("PHOENIX_COLLECTOR_ENDPOINT", "")
     caplog.set_level(logging.INFO, logger="lakegen.api.app")
 

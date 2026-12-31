@@ -87,7 +87,7 @@ Set the following values in .env
 
 ```dotenv
 OPENAI_API_KEY=your-api-key
-OPENAI_MODEL=o3
+OPENAI_MODEL=gpt-4o-mini
 OPENAI_BASE_URL=https://your-openai-compatible-endpoint/v1
 ```
 
@@ -95,7 +95,7 @@ OPENAI_BASE_URL=https://your-openai-compatible-endpoint/v1
 |---|---|---|
 | `OPENAI_API_KEY` | Yes | API key used for inference. |
 | `OPENAI_BASE_URL` | No | Custom OpenAI-compatible endpoint (OpenRouter, a proxy, or a self-hosted model server). |
-| `OPENAI_MODEL` | No | Default model. Defaults to `o3`. |
+| `OPENAI_MODEL` | No | Default model. Defaults to `gpt-4o-mini`. |
 
 Login uses one shared account. Docker Compose supplies local defaults
 (`admin` / `password`). Change these before you expose LakeGen to others.
@@ -106,11 +106,19 @@ Login uses one shared account. Docker Compose supplies local defaults
 | `LAKEGEN_AUTH_PASSWORD` | Yes | Sign-in password. |
 | `LAKEGEN_AUTH_SECRET` | Yes | Random secret that signs the session cookie. |
 | `LAKEGEN_AUTH_COOKIE_SECURE` | No | Set `true` when the site is served over HTTPS. Defaults to `false`. |
-| `LAKEGEN_TRUSTED_PROXIES` | No | Comma-separated IPs or CIDR ranges of reverse proxies whose `X-Real-IP` / `X-Forwarded-For` headers are trusted for login throttling. Empty means trust no proxy. Docker Compose sets `172.28.0.0/16` for its nginx container. |
+| `LAKEGEN_TRUSTED_PROXIES` | No | Comma-separated IPs or CIDR ranges of reverse proxies whose `X-Real-IP` / `X-Forwarded-For` headers are trusted for login throttling. Empty means trust no proxy. Docker Compose defaults to `LAKEGEN_DOCKER_SUBNET` (default `172.28.0.0/16`) for its nginx container. If you set `LAKEGEN_DOCKER_SUBNET` and also set `LAKEGEN_TRUSTED_PROXIES`, include the nginx address in `LAKEGEN_TRUSTED_PROXIES`. |
 
-The API also requires `LAKEGEN_DATABASE_URL`. It fails at startup if the
-database is not configured or cannot be reached. Docker Compose sets it for
-the `api` service.
+The API also requires these PostgreSQL connection fields. It fails at startup
+if a field is missing or the database cannot be reached. Docker Compose sets
+them for the `api` service from the `POSTGRES_*` values.
+
+| Variable | Required | Description |
+|---|---|---|
+| `LAKEGEN_DATABASE_HOST` | Yes | PostgreSQL host. Docker Compose uses `postgres`. |
+| `LAKEGEN_DATABASE_PORT` | Yes | PostgreSQL port. |
+| `LAKEGEN_DATABASE_NAME` | Yes | PostgreSQL database name. |
+| `LAKEGEN_DATABASE_USER` | Yes | PostgreSQL user name. |
+| `LAKEGEN_DATABASE_PASSWORD` | Yes | PostgreSQL password. Special characters are supported. |
 
 **3. Start LakeGen**
 
@@ -119,7 +127,7 @@ docker compose up -d
 ```
 
 Docker starts PostgreSQL, the API, and the web app. Once the services are
-healthy, access LakeGen at **[http://localhost:8080](http://localhost:8080)**
+healthy, access LakeGen at **[http://localhost:8000](http://localhost:8000)**
 and sign in with your username and password.
 
 Stop it with `docker compose down`. Your data stays in the
@@ -186,13 +194,15 @@ Read [CONTRIBUTING.md](https://github.com/LimitlessAgents/lakegen/blob/main/CONT
 **Requirements:** Python 3.13+, [uv](https://docs.astral.sh/uv/), Node.js, npm,
 PostgreSQL, and an inference API key.
 
-1. Copy `.env.example` to `.env` and set `OPENAI_API_KEY` and `LAKEGEN_DATABASE_URL`.
-   `.env.example` includes local login values (`admin` / `password`).
-2. Start the API from the repository root:
+1. Copy `.env.example` to `.env` and set `OPENAI_API_KEY`. The copied file
+   includes local login and database values (`admin` / `password`, and
+   `LAKEGEN_DATABASE_*` for a local PostgreSQL instance).
+2. Apply migrations and start the API from the repository root:
 
    ```bash
    uv sync
-   uv run uvicorn lakegen.api.app:app --reload
+   uv run python -m lakegen.migrate
+   uv run uvicorn lakegen.api.app:app --port 7310 --reload
    ```
 
 3. Start the web app in a second terminal:
@@ -204,8 +214,8 @@ PostgreSQL, and an inference API key.
    ```
 
 Open [http://localhost:5173](http://localhost:5173). The API runs at
-[http://localhost:8000](http://localhost:8000), with health status at
-[`/health`](http://localhost:8000/health). Vite proxies `/v1` and `/health`
+[http://localhost:7310](http://localhost:7310), with health status at
+[`/health`](http://localhost:7310/health). Vite proxies `/v1` and `/health`
 to the API during development.
 
 </details>

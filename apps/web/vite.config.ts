@@ -7,7 +7,7 @@ export default defineConfig({
     port: 5173,
     proxy: {
       '/v1': {
-        target: 'http://127.0.0.1:8000',
+        target: 'http://127.0.0.1:7310',
         configure: (proxy) => {
           proxy.on('proxyRes', (proxyRes) => {
             const type = proxyRes.headers['content-type'];
@@ -18,7 +18,7 @@ export default defineConfig({
           });
         },
       },
-      '/health': 'http://127.0.0.1:8000',
+      '/health': 'http://127.0.0.1:7310',
     },
   },
 });

@@ -1,0 +1,12 @@
+# Development override. Compose loads this file automatically in a repo
+# checkout and adds build sections, so images are built from source.
+services:
+  api:
+    build:
+      context: .
+      dockerfile: lakegen/Dockerfile
+
+  web:
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile

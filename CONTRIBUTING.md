@@ -65,19 +65,27 @@ uv sync
 cp .env.example .env
 ```
 
-Open `.env` and set these two variables (`LAKEGEN_DATABASE_URL` is commented out in the example, so remove the `#`):
+Open `.env` and set `OPENAI_API_KEY`. The database fields match Step 5:
 
 ```dotenv
 OPENAI_API_KEY=your-api-key
-LAKEGEN_DATABASE_URL=postgresql://lakegen:lakegen@localhost:5432/lakegen
+LAKEGEN_DATABASE_HOST=localhost
+LAKEGEN_DATABASE_PORT=5432
+LAKEGEN_DATABASE_NAME=lakegen
+LAKEGEN_DATABASE_USER=lakegen
+LAKEGEN_DATABASE_PASSWORD=lakegen
 ```
 
 | Variable | Required | Description |
 |---|---|---|
 | `OPENAI_API_KEY` | Yes | API key used for inference. |
-| `LAKEGEN_DATABASE_URL` | Yes | PostgreSQL connection string. The value above matches Step 5. |
+| `LAKEGEN_DATABASE_HOST` | Yes | PostgreSQL host. |
+| `LAKEGEN_DATABASE_PORT` | Yes | PostgreSQL port. |
+| `LAKEGEN_DATABASE_NAME` | Yes | PostgreSQL database name. |
+| `LAKEGEN_DATABASE_USER` | Yes | PostgreSQL user name. |
+| `LAKEGEN_DATABASE_PASSWORD` | Yes | PostgreSQL password. |
 | `OPENAI_BASE_URL` | No | Custom OpenAI-compatible endpoint, such as OpenRouter or a proxy. |
-| `OPENAI_MODEL` | No | Model to use. Defaults to `o3`. |
+| `OPENAI_MODEL` | No | Model to use. Defaults to `gpt-4o-mini`. |
 
 `.env` is ignored by git, so your key is never committed.
 
@@ -91,24 +99,24 @@ docker run --name lakegen-postgres -d -p 5432:5432 -e POSTGRES_USER=lakegen -e P
 
 Next time, start it again with `docker start lakegen-postgres`.
 
-If you already run PostgreSQL yourself, create the same user and database instead (or change `LAKEGEN_DATABASE_URL` to match yours):
+If you already run PostgreSQL yourself, create the same user and database instead (or change the `LAKEGEN_DATABASE_*` fields to match yours):
 
 ```bash
 psql -U postgres -c "CREATE USER lakegen WITH PASSWORD 'lakegen'"
 psql -U postgres -c "CREATE DATABASE lakegen OWNER lakegen"
 ```
 
-LakeGen creates its tables when the API starts, so the database can be empty.
+The database can be empty. Run `uv run python -m lakegen.migrate` to create the tables before the API starts.
 
 ### Step 6: Run the API locally
 
 From the repository root:
 
 ```bash
-uv run uvicorn lakegen.api.app:app --reload
+uv run uvicorn lakegen.api.app:app --port 7310 --reload
 ```
 
-The API runs at [http://localhost:8000](http://localhost:8000).
+The API runs at [http://localhost:7310](http://localhost:7310).
 
 ### Step 7: Run the web application locally
 
@@ -124,10 +132,10 @@ Open [http://localhost:5173](http://localhost:5173). It forwards `/v1` and `/hea
 
 ### Step 8: Verify the health endpoint
 
-The health endpoint is [http://localhost:8000/health](http://localhost:8000/health):
+The health endpoint is [http://localhost:7310/health](http://localhost:7310/health):
 
 ```bash
-curl http://localhost:8000/health
+curl http://localhost:7310/health
 ```
 
 You should see `{"status":"ok"}`.

@@ -16,6 +16,7 @@ from lakegen.api.routes import auth, catalogs, chat, health, sessions
 from lakegen.api.run.runner import AgentRunner
 from lakegen.core.catalog.service import CatalogService
 from lakegen.core.persistence import persistence
+from lakegen.core.persistence.postgres import DATABASE_CONFIGURATION_ERROR
 from lakegen.helper import phoenix as tracing
 from lakegen.logging_config import configure_logging
 
@@ -25,6 +26,13 @@ _app: FastAPI | None = None
 
 @asynccontextmanager
 async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
+    from lakegen.core.catalog.demo import seed_demo_catalog
+
+    try:
+        if seed_demo_catalog():
+            logger.info("Demo catalog seeded.")
+    except Exception:
+        logger.exception("Could not seed the demo catalog.")
     logger.info("LakeGen API ready.")
     yield
     try:
@@ -50,6 +58,8 @@ def create_app(
     """
     load_dotenv()
     configure_logging()
+    if agent_runner is None and not persistence.configured:
+        raise RuntimeError(DATABASE_CONFIGURATION_ERROR)
     state = build_app_state(
         authenticator=authenticator,
         agent_runner=agent_runner,

@@ -21,7 +21,7 @@ class EnvConfig:
     """
 
     base_url: str | None = None
-    model: str = "o3"
+    model: str = "gpt-4o-mini"
     provider: str = "openai"
     # ``None`` runs compression on the turn's model.
     compression_model: str | None = None
@@ -38,12 +38,12 @@ class EnvConfig:
         Unset variables fall back to the field defaults above.
         """
         defaults = cls.default()
+        # Empty values count as unset.
         return cls(
-            base_url=os.environ.get(ENV_OPENAI_BASE_URL, defaults.base_url),
-            model=os.environ.get(ENV_OPENAI_MODEL, defaults.model),
+            base_url=os.environ.get(ENV_OPENAI_BASE_URL) or defaults.base_url,
+            model=os.environ.get(ENV_OPENAI_MODEL) or defaults.model,
             provider=defaults.provider,
-            compression_model=os.environ.get(
-                ENV_COMPRESSION_MODEL,
-                defaults.compression_model,
+            compression_model=(
+                os.environ.get(ENV_COMPRESSION_MODEL) or defaults.compression_model
             ),
         )

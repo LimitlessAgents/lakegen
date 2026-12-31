@@ -116,12 +116,7 @@ def test_create_get_list(registered_catalog, monkeypatch: pytest.MonkeyPatch):
     assert all(session.catalog_name == registered_catalog for session in listed)
     env.session_repository.list.assert_called_once_with(_OWNER, 0, 10)
     assert a.state.catalog_name == registered_catalog
-    env.persistence.ensure_schema.assert_called_once_with()
-
-
-def test_session_manager_requires_database() -> None:
-    with pytest.raises(RuntimeError, match="LAKEGEN_DATABASE_URL"):
-        SessionManager()
+    env.persistence.ensure_schema.assert_not_called()
 
 
 def test_list_does_not_block_create(registered_catalog):
@@ -1057,8 +1052,8 @@ def test_hydrate_falls_back_to_defaults_for_an_old_session(
 
     assert config.system_prompt == SYSTEM_PROMPT
     assert config.compression_prompt == COMPRESSION_PROMPT
-    assert config.model == "o3"
-    assert config.context_window == 200_000
+    assert config.model == "gpt-4o-mini"
+    assert config.context_window == 128_000
 
 
 def test_get_hydrates_persisted_session_with_compression(registered_catalog):
@@ -1327,7 +1322,7 @@ def test_create_falls_back_to_default_model(monkeypatch: pytest.MonkeyPatch) -> 
 
     session = mgr.get(mgr.create(owner_id=_OWNER).id)
 
-    assert session.state.config.model == "o3"
+    assert session.state.config.model == "gpt-4o-mini"
     assert session.state.config.provider == "openai"
 
 

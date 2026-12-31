@@ -3,6 +3,7 @@ import threading
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from pathlib import Path
+from urllib.parse import quote
 
 import psycopg
 from psycopg import sql
@@ -14,9 +15,42 @@ from lakegen.core.error.code import ErrorCode
 from lakegen.core.persistence.migrations import migrate
 
 _SCHEMA_PATH = Path(__file__).with_name("schema")
+# Arbitrary constant key for the transaction-scoped migration lock.
+_MIGRATION_LOCK_KEY = 728319402
 _DEFAULT_POOL_MIN_SIZE = 1
 _DEFAULT_POOL_MAX_SIZE = 10
 _DEFAULT_POOL_TIMEOUT = 30
+_ENV_DATABASE_HOST = "LAKEGEN_DATABASE_HOST"
+_ENV_DATABASE_PORT = "LAKEGEN_DATABASE_PORT"
+_ENV_DATABASE_NAME = "LAKEGEN_DATABASE_NAME"
+_ENV_DATABASE_USER = "LAKEGEN_DATABASE_USER"
+_ENV_DATABASE_PASSWORD = "LAKEGEN_DATABASE_PASSWORD"
+DATABASE_CONFIGURATION_ERROR = (
+    "PostgreSQL persistence is not configured; set "
+    f"{_ENV_DATABASE_HOST}, {_ENV_DATABASE_PORT}, {_ENV_DATABASE_NAME}, "
+    f"{_ENV_DATABASE_USER}, and {_ENV_DATABASE_PASSWORD}."
+)
+
+
+def _database_url(
+    *,
+    host: str,
+    port: str,
+    database: str,
+    user: str,
+    password: str,
+) -> str:
+    try:
+        port_number = int(port)
+    except ValueError:
+        raise ValueError(f"{_ENV_DATABASE_PORT} must be an integer.") from None
+    if not 1 <= port_number <= 65535:
+        raise ValueError(f"{_ENV_DATABASE_PORT} must be between 1 and 65535.")
+    host_part = f"[{host}]" if ":" in host and not host.startswith("[") else host
+    return (
+        f"postgresql://{quote(user, safe='')}:{quote(password, safe='')}"
+        f"@{host_part}:{port_number}/{quote(database, safe='')}"
+    )
 
 
 def _pool_setting(name: str, default: int) -> int:
@@ -51,22 +85,57 @@ def _statements(sql_text: str) -> list[str]:
 class PostgresPersistence:
     def __init__(
         self,
-        host_url: str | None = None,
+        *,
+        host: str | None = None,
+        port: str | int | None = None,
+        database: str | None = None,
+        user: str | None = None,
+        password: str | None = None,
     ) -> None:
-        self._host_url = host_url
+        self._host = host
+        self._port = port
+        self._database = database
+        self._user = user
+        self._password = password
         self._pool: ConnectionPool | None = None
         self._pool_url: str | None = None
         self._pool_lock = threading.Lock()
         self._deployment_id: str | None = None
         self._deployment_id_lock = threading.Lock()
 
+    def _setting(self, explicit: str | int | None, env_name: str) -> str | None:
+        if explicit is not None:
+            value = str(explicit)
+        else:
+            value = os.getenv(env_name, "")
+        return value or None
+
     @property
     def url(self) -> str | None:
-        return self._host_url or os.getenv("LAKEGEN_DATABASE_URL")
+        host = self._setting(self._host, _ENV_DATABASE_HOST)
+        port = self._setting(self._port, _ENV_DATABASE_PORT)
+        database = self._setting(self._database, _ENV_DATABASE_NAME)
+        user = self._setting(self._user, _ENV_DATABASE_USER)
+        password = self._setting(self._password, _ENV_DATABASE_PASSWORD)
+        if (
+            host is None
+            or port is None
+            or database is None
+            or user is None
+            or password is None
+        ):
+            return None
+        return _database_url(
+            host=host,
+            port=port,
+            database=database,
+            user=user,
+            password=password,
+        )
 
     @property
     def configured(self) -> bool:
-        return bool(self.url)
+        return self.url is not None
 
     def _get_pool(self, url: str) -> ConnectionPool:
         with self._pool_lock:
@@ -116,9 +185,7 @@ class PostgresPersistence:
         """Yield one connection that commits or rolls back as a unit."""
         url = self.url
         if not url:
-            raise RuntimeError(
-                "PostgreSQL persistence is not configured; set LAKEGEN_DATABASE_URL."
-            )
+            raise RuntimeError(DATABASE_CONFIGURATION_ERROR)
 
         try:
             with self._get_pool(url).connection() as connection:
@@ -139,6 +206,11 @@ class PostgresPersistence:
     def ensure_schema(self) -> None:
         """Apply migrations and schema files in order. Call at process startup."""
         with self.transaction() as connection:
+            # Serialize concurrent startup (for example several API replicas).
+            connection.execute(
+                "SELECT pg_advisory_xact_lock(%s)",
+                (_MIGRATION_LOCK_KEY,),
+            )
             migrate(connection)
             for schema_file in sorted(_SCHEMA_PATH.glob("*.sql")):
                 for statement in _statements(schema_file.read_text()):
