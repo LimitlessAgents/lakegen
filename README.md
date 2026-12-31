@@ -25,20 +25,6 @@
   <a href="#-contributing">Contributing</a>
 </p>
 
-<p align="center">
-  <video
-    src="assets/videos/lakegen-demo.mp4"
-    width="820"
-    controls
-    autoplay
-    loop
-    muted
-    playsinline
-  >
-    <a href="assets/videos/lakegen-demo.mp4">Watch the LakeGen demo</a>
-  </video>
-</p>
-
 Debugging an Iceberg table usually means six tabs of metadata queries.
 LakeGen replaces that with one conversation: it investigates, explains what
 it found, and suggests what to do next.
@@ -66,72 +52,47 @@ LakeGen turns that investigation into a conversation. 👇
 
 ## ⚡ Quick Start
 
-Run the complete stack in about 2 minutes.
+Run the complete stack in about 2 minutes. You do not need to clone the
+repository.
 
 **Prerequisites:**
- - [Docker](https://docs.docker.com/get-docker/) 
- - OpenAI-compatible API key.
+ - [Docker](https://docs.docker.com/get-docker/)
+ - An OpenAI-compatible API key.
 
-**1. Clone the repository**
-```md
-git clone https://github.com/LimitlessAgents/lakegen.git
-```
+**1. Set environment variables**
 
-**2. Configure inference**
-
-```bash
-cp .env.example .env
-```
-
-Set the following values in .env
-
-```dotenv
-OPENAI_API_KEY=your-api-key
-OPENAI_MODEL=gpt-4o-mini
-OPENAI_BASE_URL=https://your-openai-compatible-endpoint/v1
-```
+Set the only required variable in your shell or environment:
 
 | Variable | Required | Description |
 |---|---|---|
 | `OPENAI_API_KEY` | Yes | API key used for inference. |
-| `OPENAI_BASE_URL` | No | Custom OpenAI-compatible endpoint (OpenRouter, a proxy, or a self-hosted model server). |
-| `OPENAI_MODEL` | No | Default model. Defaults to `gpt-4o-mini`. |
 
-Login uses one shared account. Docker Compose supplies local defaults
-(`admin` / `password`). Change these before you expose LakeGen to others.
+All other variables are optional. Docker Compose supplies local defaults for
+login (`admin` / `password`), the database, ports, and the demo catalog. To
+change the model, login, ports, or database, see
+[Optional configuration](#optional-configuration).
 
-| Variable | Required | Description |
-|---|---|---|
-| `LAKEGEN_AUTH_USERNAME` | Yes | Sign-in username. |
-| `LAKEGEN_AUTH_PASSWORD` | Yes | Sign-in password. |
-| `LAKEGEN_AUTH_SECRET` | Yes | Random secret that signs the session cookie. |
-| `LAKEGEN_AUTH_COOKIE_SECURE` | No | Set `true` when the site is served over HTTPS. Defaults to `false`. |
-| `LAKEGEN_TRUSTED_PROXIES` | No | Comma-separated IPs or CIDR ranges of reverse proxies whose `X-Real-IP` / `X-Forwarded-For` headers are trusted for login throttling. Empty means trust no proxy. Docker Compose defaults to `LAKEGEN_DOCKER_SUBNET` (default `172.28.0.0/16`) for its nginx container. If you set `LAKEGEN_DOCKER_SUBNET` and also set `LAKEGEN_TRUSTED_PROXIES`, include the nginx address in `LAKEGEN_TRUSTED_PROXIES`. |
-
-The API also requires these PostgreSQL connection fields. It fails at startup
-if a field is missing or the database cannot be reached. Docker Compose sets
-them for the `api` service from the `POSTGRES_*` values.
-
-| Variable | Required | Description |
-|---|---|---|
-| `LAKEGEN_DATABASE_HOST` | Yes | PostgreSQL host. Docker Compose uses `postgres`. |
-| `LAKEGEN_DATABASE_PORT` | Yes | PostgreSQL port. |
-| `LAKEGEN_DATABASE_NAME` | Yes | PostgreSQL database name. |
-| `LAKEGEN_DATABASE_USER` | Yes | PostgreSQL user name. |
-| `LAKEGEN_DATABASE_PASSWORD` | Yes | PostgreSQL password. Special characters are supported. |
-
-**3. Start LakeGen**
+**2. Start LakeGen**
 
 ```bash
-docker compose up -d
+curl -fsSL https://raw.githubusercontent.com/LimitlessAgents/lakegen/main/docker-compose.yml \
+  | docker compose -f - -p lakegen up -d
 ```
 
+Compose reads the file from the pipe. It writes no compose file to disk.
 Docker starts PostgreSQL, the API, and the web app. Once the services are
 healthy, access LakeGen at **[http://localhost:8000](http://localhost:8000)**
-and sign in with your username and password.
+and sign in with `admin` / `password`.
 
-Stop it with `docker compose down`. Your data stays in the
-`lakegen_pg_data` Docker volume.
+Check the health endpoint:
+
+```bash
+curl http://localhost:8000/health
+```
+
+To stop LakeGen, run the same command with `down` in place of `up -d`. Your
+data stays in the `lakegen_pg_data` Docker volume. To see logs, run the same
+command with `logs -f` in place of `up -d`.
 
 <details>
 <summary><strong>Something not working?</strong></summary>
@@ -140,12 +101,51 @@ Stop it with `docker compose down`. Your data stays in the
 
 | Problem | Fix |
 |---|---|
-| Page won't load | Wait for healthy services: `docker compose ps` |
-| Errors or empty answers | Check logs: `docker compose logs -f` |
-| Model errors | Confirm `OPENAI_API_KEY`, `OPENAI_MODEL`, and `OPENAI_BASE_URL` in `.env`, then `docker compose up -d` again |
-| Login fails | Confirm `LAKEGEN_AUTH_USERNAME`, `LAKEGEN_AUTH_PASSWORD`, and `LAKEGEN_AUTH_SECRET` in `.env`, then `docker compose up -d` again |
+| Page won't load | Wait for healthy services. Run the start command with `ps` in place of `up -d`. |
+| Errors or empty answers | Run the start command with `logs -f` in place of `up -d`. |
+| Model errors | Confirm `OPENAI_API_KEY`, `OPENAI_MODEL`, and `OPENAI_BASE_URL` in your environment, then start LakeGen again. |
+| Login fails | Confirm `LAKEGEN_AUTH_USERNAME` and `LAKEGEN_AUTH_PASSWORD` in your environment, then start LakeGen again. If you changed the login values, sign in with the new values. |
 
 Still stuck? [Open an issue](https://github.com/LimitlessAgents/lakegen/issues/new).
+
+</details>
+
+## Optional configuration
+
+<details>
+<summary><strong>Show optional environment variables</strong></summary>
+
+<br />
+
+Set these variables the same way as `OPENAI_API_KEY`, before you run the start
+command. Docker Compose uses its own defaults when a variable is empty.
+
+| Variable | Default | Description |
+|---|---|---|
+| `OPENAI_MODEL` | `gpt-4o-mini` | Default model. |
+| `OPENAI_BASE_URL` | — | Custom OpenAI-compatible endpoint, such as OpenRouter, a proxy, or a self-hosted model server. |
+| `COMPRESSION_MODEL` | Session model | Model used for context compression. |
+| `LAKEGEN_AUTH_USERNAME` | `admin` | Sign-in username. |
+| `LAKEGEN_AUTH_PASSWORD` | `password` | Sign-in password. |
+| `LAKEGEN_AUTH_SECRET` | `dev-insecure-secret-change-me` | Random secret that signs the session cookie. Change it before you expose LakeGen to others. |
+| `LAKEGEN_AUTH_COOKIE_SECURE` | `false` | Set `true` when the site is served over HTTPS. |
+| `LAKEGEN_WEB_PORT` | `8000` | Host port for the web app. |
+| `LAKEGEN_WEB_BIND` | `127.0.0.1` | Host address for the web app. Set `0.0.0.0` to accept connections from other machines. |
+| `LAKEGEN_DOCKER_SUBNET` | `172.28.0.0/16` | Subnet for the Docker network. |
+| `LAKEGEN_TRUSTED_PROXIES` | `LAKEGEN_DOCKER_SUBNET` | Comma-separated IPs or CIDR ranges of reverse proxies that may send client address headers. Empty means trust no proxy. When you set both variables, include the nginx address in `LAKEGEN_TRUSTED_PROXIES`. |
+| `POSTGRES_USER` | `lakegen` | PostgreSQL user name. |
+| `POSTGRES_PASSWORD` | `lakegen` | PostgreSQL password. Special characters are supported. |
+| `POSTGRES_DB` | `lakegen` | PostgreSQL database name. |
+| `LAKEGEN_SEED_DEMO` | `true` | Seed a demo catalog with sample tables. |
+| `LAKEGEN_DEMO_DATA_DIR` | `/data/lakegen` | Demo data folder inside the API container. |
+| `LAKEGEN_API_IMAGE` | `limitlessagents/lakegen-api:latest` | API image. |
+| `LAKEGEN_WEB_IMAGE` | `limitlessagents/lakegen-web:latest` | Web image. |
+
+Docker Compose fills the PostgreSQL connection fields for the API. Set these
+only when the API runs outside Docker Compose, such as local development:
+`LAKEGEN_DATABASE_HOST`, `LAKEGEN_DATABASE_PORT`, `LAKEGEN_DATABASE_NAME`,
+`LAKEGEN_DATABASE_USER`, and `LAKEGEN_DATABASE_PASSWORD`. The API fails at
+startup if one of these fields is missing.
 
 </details>
 
@@ -186,42 +186,5 @@ GitHub issue and maintainer approval** before implementation.
 
 Read [CONTRIBUTING.md](https://github.com/LimitlessAgents/lakegen/blob/main/CONTRIBUTING.md) for the full workflow.
 
-<details>
-<summary><strong>Run LakeGen locally with hot reload</strong></summary>
+Run LakeGen locally with hot reload: see [DEVELOPMENT.md](DEVELOPMENT.md).
 
-<br />
-
-**Requirements:** Python 3.13+, [uv](https://docs.astral.sh/uv/), Node.js, npm,
-PostgreSQL, and an inference API key.
-
-1. Copy `.env.example` to `.env` and set `OPENAI_API_KEY`. The copied file
-   includes local login and database values (`admin` / `password`, and
-   `LAKEGEN_DATABASE_*` for a local PostgreSQL instance).
-2. Apply migrations and start the API from the repository root:
-
-   ```bash
-   uv sync
-   uv run python -m lakegen.migrate
-   uv run uvicorn lakegen.api.app:app --port 7310 --reload
-   ```
-
-3. Start the web app in a second terminal:
-
-   ```bash
-   cd apps/web
-   npm install
-   npm run dev
-   ```
-
-Open [http://localhost:5173](http://localhost:5173). The API runs at
-[http://localhost:7310](http://localhost:7310), with health status at
-[`/health`](http://localhost:7310/health). Vite proxies `/v1` and `/health`
-to the API during development.
-
-</details>
-
-## 📄 License
-
-LakeGen is available under the [MIT License](LICENSE).
-
----
