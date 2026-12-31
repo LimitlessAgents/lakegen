@@ -198,8 +198,8 @@ startup if one of these fields is missing.
 | `LAKEGEN_DOCKER_SUBNET` | `172.28.0.0/16` | Subnet for the Docker network. |
 | `LAKEGEN_WEB_PORT` | `8000` | Host port for the web app. |
 | `LAKEGEN_WEB_BIND` | `127.0.0.1` | Host address for the web app. Set `0.0.0.0` to accept connections from other machines. |
-| `LAKEGEN_API_IMAGE` | `limitlessagents/lakegen-api:latest` | API image. |
-| `LAKEGEN_WEB_IMAGE` | `limitlessagents/lakegen-web:latest` | Web image. |
+| `LAKEGEN_API_IMAGE` | `lakegen/lakegen-api:latest` | API image. |
+| `LAKEGEN_WEB_IMAGE` | `lakegen/lakegen-web:latest` | Web image. |
 
 </details>
 
